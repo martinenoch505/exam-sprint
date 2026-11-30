@@ -26,10 +26,10 @@
         </header>
 
         <section class="hero">
-            <div>
-                <p class="eyebrow">University theory exam prep</p>
+            <div class="hero-box">
+                <p class="eyebrow hero-eyebrow">Calm exam study space</p>
                 <h1>Make the last hours count.</h1>
-                <p>Bring your notes or pick a topic. Leave with structured study material built around your course.</p>
+                <p>A quiet space to read clearly, connect ideas, and remember what you study.</p>
             </div>
             <div class="exam-badges">
                 <span id="badge-date">Set your exam date</span>
@@ -50,14 +50,14 @@
             <form id="pack-form" class="mode-topic">
                 <div class="depth-selector" role="group" aria-label="Study depth">
                     <button type="button" class="depth-card active" id="depth-cram-btn" data-depth="cram" aria-pressed="true">
-                        <span class="depth-badge">Quick</span>
+                        <span class="depth-badge">Essential</span>
                         <strong>Fast Cram</strong>
-                        <span>Rapid terms, key rules, and exam traps for quick review.</span>
+                        <span>Core definitions and key concepts for clear, focused recall.</span>
                     </button>
                     <button type="button" class="depth-card" id="depth-indepth-btn" data-depth="indepth" aria-pressed="false">
-                        <span class="depth-badge">Complete</span>
+                        <span class="depth-badge">Structured</span>
                         <strong>In-Depth Study</strong>
-                        <span>Root definitions first, plus types, examples, pros/cons, and contrasts.</span>
+                        <span>Definitions and core concepts first, followed by topic subheadings.</span>
                     </button>
                 </div>
 
@@ -69,11 +69,11 @@
                 <div class="field-grid">
                     <label id="course-label">
                         <span id="course-label-text">Topic to study</span>
-                        <input id="course" name="course" required maxlength="100" autocomplete="off" placeholder="e.g. Technical Report Writing">
+                        <input id="course" name="course" required maxlength="100" autocomplete="off" placeholder="e.g. Operating Systems or Report Writing">
                     </label>
                     <label id="topic-context-field" class="topic-only">
                         <span id="context-label-text">Optional context / focus</span>
-                        <input id="topic-context" name="topicContext" maxlength="200" autocomplete="off" placeholder="e.g. Focus on types, examples, and contrasts">
+                        <input id="topic-context" name="topicContext" maxlength="200" autocomplete="off" placeholder="e.g. Core ideas and main contrasts">
                     </label>
                     <label>
                         Exam date
@@ -89,13 +89,13 @@
                     </label>
                 </div>
 
-                <input id="files" name="files" type="file" multiple hidden accept="image/jpeg,image/png,image/webp,application/pdf,text/plain">
+                <input id="files" name="files" type="file" multiple hidden accept=".pdf,.jpg,.jpeg,.png,.webp,.txt,application/pdf,image/jpeg,image/png,image/webp,text/plain">
                 <input id="camera" type="file" hidden accept="image/jpeg,image/png,image/webp" capture="environment">
 
                 <div class="dropzone notes-only" id="dropzone" tabindex="0" role="button" aria-label="Choose note files">
                     <div class="dropzone-icon">↑</div>
                     <strong>Drop notes here</strong>
-                    <span>Images, PDFs, or text · up to 30 files · 8 MB each</span>
+                    <span>All PDFs, images (JPG, PNG, WEBP), or text files · up to 30 files · 25 MB each</span>
                     <div class="upload-actions">
                         <button class="button button-secondary" type="button" id="choose-files">Choose files</button>
                         <button class="button button-secondary" type="button" id="snap-notes">⌁ Snap Notes</button>
@@ -126,8 +126,8 @@
             <div class="spinner"></div>
             <div>
                 <p class="eyebrow">Building your pack</p>
-                <h2>Preparing your study breakdown…</h2>
-                <p>Organizing definitions, structured sub-sections, flashcards, and practice questions.</p>
+                <h2>Setting up your study notes…</h2>
+                <p>Arranging clear definitions, core concepts, and study aids.</p>
             </div>
             <div class="skeletons"><i></i><i></i><i></i></div>
         </section>
@@ -135,7 +135,7 @@
         <section class="workspace" id="workspace" hidden>
             <div class="workspace-head">
                 <div>
-                    <p class="eyebrow">Your study pack</p>
+                    <p class="eyebrow">Your study space</p>
                     <h2 id="workspace-course">Course</h2>
                 </div>
                 <button id="new-pack" class="button button-secondary" type="button">New pack</button>
@@ -150,20 +150,24 @@
 
             <section class="panel active" data-panel="summary">
                 <div class="summary-card">
-                    <p class="eyebrow">Overview</p>
+                    <p class="eyebrow">Topic overview</p>
                     <p class="summary-text" id="course-summary"></p>
                     <p class="source-note" id="source-note"></p>
                 </div>
-                <div class="two-column">
-                    <article class="content-card">
-                        <h3>Definitions &amp; topic breakdown</h3>
-                        <dl id="key-terms"></dl>
-                    </article>
-                    <article class="content-card">
-                        <h3>Exam rules &amp; traps</h3>
-                        <ol class="plan-list" id="study-plan"></ol>
-                    </article>
-                </div>
+
+                <article class="content-card concepts-card">
+                    <p class="eyebrow">Foundations</p>
+                    <h3>Definitions &amp; core concepts</h3>
+                    <dl id="key-terms"></dl>
+                </article>
+
+                <div class="indepth-sections" id="indepth-sections" hidden></div>
+
+                <aside class="end-notes-card" id="end-notes-card" hidden>
+                    <p class="eyebrow">After reading</p>
+                    <h4>Closing notes</h4>
+                    <ul class="end-notes-list" id="end-notes-list"></ul>
+                </aside>
             </section>
 
             <section class="panel" data-panel="flashcards">
