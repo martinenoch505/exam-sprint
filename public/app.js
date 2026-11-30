@@ -15,9 +15,28 @@ const fileInput = $('#files');
 const cameraInput = $('#camera');
 const status = $('#status');
 const STORAGE_KEY = 'exam-sprint-study-pack';
+const MAX_FILE_SIZE = 25 * 1024 * 1024;
+const MAX_FILES = 30;
+const ALLOWED_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+  'text/plain'
+]);
+const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.pdf', '.txt']);
 
 function setStatus(message) {
   status.textContent = message;
+}
+
+function isPermittedFile(file) {
+  if (!file || typeof file.name !== 'string') return false;
+  if (file.size > MAX_FILE_SIZE) return false;
+  const ext = file.name.includes('.') ? `.${file.name.split('.').pop().toLowerCase()}` : '';
+  const mime = (file.type || '').toLowerCase();
+  if (ext === '.pdf' || mime.includes('pdf')) return true;
+  return ALLOWED_MIME_TYPES.has(mime) || ALLOWED_EXTENSIONS.has(ext);
 }
 
 function updateHeader() {
@@ -79,7 +98,7 @@ function setMode(mode) {
   const courseInput = $('#course');
   if (isTopic) {
     if (labelText) labelText.textContent = 'Topic to study';
-    if (courseInput) courseInput.placeholder = 'e.g. Technical Report Writing';
+    if (courseInput) courseInput.placeholder = 'e.g. Operating Systems or Report Writing';
     const consent = $('#consent');
     if (consent) consent.checked = true;
   } else {
@@ -101,6 +120,7 @@ function makeChip(file, index) {
   remove.addEventListener('click', () => {
     state.files.splice(index, 1);
     renderFiles();
+    setStatus(state.files.length ? `${state.files.length} file${state.files.length === 1 ? '' : 's'} ready.` : '');
   });
   chip.append(name, remove);
   return chip;
@@ -112,28 +132,100 @@ function renderFiles() {
 
 function addFiles(files) {
   const incoming = [...files];
-  const permitted = incoming.filter(
-    file => ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'text/plain'].includes(file.type) && file.size <= 8 * 1024 * 1024
-  );
-  const remaining = Math.max(0, 30 - state.files.length);
-  state.files.push(...permitted.slice(0, remaining));
+  if (!incoming.length) return;
+  const permitted = incoming.filter(isPermittedFile);
+  const remaining = Math.max(0, MAX_FILES - state.files.length);
+  const toAdd = permitted.slice(0, remaining);
+  state.files.push(...toAdd);
   renderFiles();
-  if (permitted.length !== incoming.length || incoming.length > remaining) {
-    setStatus('Only JPG, PNG, WEBP, PDF, or text files under 8 MB are accepted; 30 files maximum.');
+
+  if (permitted.length !== incoming.length) {
+    const oversized = incoming.some(f => f && f.size > MAX_FILE_SIZE);
+    setStatus(
+      oversized
+        ? 'One or more files exceeded 25 MB. Supported formats: PDF, JPG, PNG, WEBP, or TXT (up to 25 MB each).'
+        : 'Some files were skipped. Supported formats: PDF, JPG, PNG, WEBP, or TXT (up to 25 MB each).'
+    );
+  } else if (incoming.length > remaining) {
+    setStatus(`Added ${toAdd.length} file(s). Maximum is ${MAX_FILES} files.`);
   } else {
     setStatus(`${state.files.length} file${state.files.length === 1 ? '' : 's'} ready.`);
   }
 }
 
-function createItem(title, detail) {
-  const item = document.createElement('li');
-  const heading = document.createElement('strong');
-  heading.textContent = title;
-  const sep = document.createTextNode(' — ');
-  const text = document.createElement('span');
-  text.textContent = detail;
-  item.append(heading, sep, text);
-  return item;
+function createSubheadingCard(section) {
+  const card = document.createElement('article');
+  card.className = 'content-card subheading-card';
+
+  const heading = document.createElement('h3');
+  heading.textContent = section.subheading;
+
+  const list = document.createElement('ul');
+  list.className = 'sub-items-list';
+
+  const validItems = Array.isArray(section.items)
+    ? section.items.filter(item => item && item.label && item.detail)
+    : [];
+
+  validItems.forEach(item => {
+    const li = document.createElement('li');
+    const strong = document.createElement('strong');
+    strong.textContent = item.label;
+    const text = document.createElement('span');
+    text.textContent = item.detail;
+    li.append(strong, text);
+    list.append(li);
+  });
+
+  card.append(heading, list);
+  return card;
+}
+
+function renderSubheadingSections(sections) {
+  const wrap = $('#indepth-sections');
+  if (!wrap) return;
+
+  const validSections = Array.isArray(sections)
+    ? sections.filter(sec => sec && sec.subheading && Array.isArray(sec.items) && sec.items.some(i => i && i.label && i.detail))
+    : [];
+
+  if (!validSections.length) {
+    wrap.replaceChildren();
+    wrap.hidden = true;
+    return;
+  }
+
+  wrap.replaceChildren(...validSections.map(createSubheadingCard));
+  wrap.hidden = false;
+}
+
+function renderEndNotes(endNotes) {
+  const card = $('#end-notes-card');
+  const list = $('#end-notes-list');
+  if (!card || !list) return;
+
+  const validNotes = Array.isArray(endNotes)
+    ? endNotes.filter(note => note && note.label && note.detail)
+    : [];
+
+  if (!validNotes.length) {
+    list.replaceChildren();
+    card.hidden = true;
+    return;
+  }
+
+  list.replaceChildren(
+    ...validNotes.map(note => {
+      const li = document.createElement('li');
+      const strong = document.createElement('strong');
+      strong.textContent = note.label;
+      const text = document.createElement('span');
+      text.textContent = note.detail;
+      li.append(strong, text);
+      return li;
+    })
+  );
+  card.hidden = false;
 }
 
 function switchTab(tab) {
@@ -155,12 +247,12 @@ function showPack(pack, options = {}) {
   $('#workspace-course').textContent = pack.title;
   $('#course-summary').textContent = pack.summary;
   $('#source-note').textContent = options.restored
-    ? 'Restored from local storage. Ready for offline review.'
-    : 'Structured study breakdown for exam review. Practice questions are for active recall.';
+    ? 'Restored from local storage. Ready for calm offline review.'
+    : 'Structured for clear reading and steady recall.';
 
   const terms = $('#key-terms');
   terms.replaceChildren(
-    ...pack.keyTerms.map(item => {
+    ...(pack.keyTerms || []).map(item => {
       const term = document.createElement('dt');
       const definition = document.createElement('dd');
       term.textContent = item.term;
@@ -169,12 +261,8 @@ function showPack(pack, options = {}) {
     }).flat()
   );
 
-  $('#study-plan').replaceChildren(
-    ...pack.studyPlan.map(item => {
-      const title = item.topic || item.step;
-      return createItem(title, item.focus);
-    })
-  );
+  renderSubheadingSections(pack.sections);
+  renderEndNotes(pack.endNotes);
 
   $('#workspace').hidden = false;
   $('#setup-card').hidden = true;
@@ -209,7 +297,7 @@ function restoreSavedPack() {
 }
 
 function renderFlashcard() {
-  const cards = state.pack.flashcards;
+  const cards = state.pack.flashcards || [];
   if (!cards.length) {
     $('#card-counter').textContent = 'No flashcards available';
     $('#card-progress').textContent = '0 / 0';
@@ -237,7 +325,7 @@ function advanceCard() {
 }
 
 function renderQuiz() {
-  const quiz = state.pack.quiz;
+  const quiz = state.pack.quiz || [];
   if (!quiz.length) {
     $('#quiz-count').textContent = 'No practice questions available';
     $('#quiz-score').textContent = '0 correct';
@@ -292,7 +380,7 @@ function gradeQuiz(index) {
   const correct = index === item.correctIndex;
   if (correct) state.score += 1;
   $('#quiz-score').textContent = `${state.score} correct`;
-  $('#quiz-feedback').textContent = correct ? 'Correct — keep going.' : 'Not quite. Review the explanation, then continue.';
+  $('#quiz-feedback').textContent = correct ? 'Correct — steady progress.' : 'Not quite. Read the note below and continue.';
   $('#toggle-explanation').hidden = false;
 }
 
@@ -406,8 +494,14 @@ $('#mode-notes-btn')?.addEventListener('click', () => setMode('notes'));
 ['#course', '#exam-date', '#exam-type'].forEach(selector => $(selector).addEventListener('input', updateHeader));
 $('#choose-files').addEventListener('click', () => fileInput.click());
 $('#snap-notes').addEventListener('click', () => cameraInput.click());
-fileInput.addEventListener('change', () => addFiles(fileInput.files));
-cameraInput.addEventListener('change', () => addFiles(cameraInput.files));
+fileInput.addEventListener('change', () => {
+  addFiles(fileInput.files);
+  fileInput.value = '';
+});
+cameraInput.addEventListener('change', () => {
+  addFiles(cameraInput.files);
+  cameraInput.value = '';
+});
 
 const dropzone = $('#dropzone');
 ['dragenter', 'dragover'].forEach(type =>
@@ -423,7 +517,10 @@ const dropzone = $('#dropzone');
   })
 );
 dropzone.addEventListener('drop', event => addFiles(event.dataTransfer.files));
-dropzone.addEventListener('click', () => fileInput.click());
+dropzone.addEventListener('click', event => {
+  if (event.target.closest('button')) return;
+  fileInput.click();
+});
 dropzone.addEventListener('keydown', event => {
   if (event.key === 'Enter' || event.key === ' ') {
     event.preventDefault();
