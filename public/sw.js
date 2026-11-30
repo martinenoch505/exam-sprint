@@ -1,4 +1,4 @@
-const CACHE_NAME = "exam-sprint-v5";
+const CACHE_NAME = "exam-sprint-v8";
 const ASSETS = [
   "/",
   "/index.html",
@@ -23,7 +23,6 @@ self.addEventListener("activate", event => {
   self.clients.claim();
 });
 
-// Network-first strategy: prevents stale code traps while guaranteeing offline availability
 self.addEventListener("fetch", event => {
   const { request } = event;
   if (request.method !== "GET") return;
