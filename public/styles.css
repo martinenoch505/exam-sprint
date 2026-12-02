@@ -109,7 +109,8 @@ body {
 
 .hero-box {
     position: relative;
-    padding: 26px 24px;
+    overflow: hidden;
+    padding: 28px 26px;
     border-radius: 22px;
     background: linear-gradient(145deg, var(--green) 0%, var(--green-deep) 100%);
     color: #f4faf6;
@@ -829,9 +830,9 @@ fieldset {
     justify-content: flex-start;
 }
 
-/* Festive season styles (Dec 1 – Jan 10) */
+/* Festive season (Dec 1 – Jan 10) */
 .santa-cap,
-.string-lights {
+.holiday-lights {
     display: none;
 }
 
@@ -842,121 +843,35 @@ body.festive-season .hero {
 body.festive-season .santa-cap {
     display: block;
     position: absolute;
-    top: -12px;
+    top: -10px;
     left: 2px;
     z-index: 4;
-    width: 98px;
-    height: 72px;
+    width: 104px;
+    height: 76px;
     pointer-events: none;
     transform: rotate(-14deg);
 }
 
-body.festive-season .string-lights {
+body.festive-season .holiday-lights {
     display: block;
     position: absolute;
+    inset: 0;
+    z-index: 2;
     pointer-events: none;
-    z-index: 3;
 }
 
-/* Wire along all 4 sides */
-body.festive-season .lights-top,
-body.festive-season .lights-bottom {
-    left: 16px;
-    right: 16px;
-    height: 14px;
-    border-top: 1.5px solid rgba(255, 255, 255, 0.34);
+body.festive-season .holiday-lights svg {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 
-body.festive-season .lights-top {
-    top: -2px;
-}
-
-body.festive-season .lights-bottom {
-    bottom: -2px;
-    transform: rotate(180deg);
-}
-
-body.festive-season .lights-left,
-body.festive-season .lights-right {
-    top: 16px;
-    bottom: 16px;
-    width: 14px;
-    border-left: 1.5px solid rgba(255, 255, 255, 0.34);
-}
-
-body.festive-season .lights-left {
-    left: -2px;
-}
-
-body.festive-season .lights-right {
-    right: -2px;
-    transform: rotate(180deg);
-}
-
-/* Glowing bulbs on top & bottom edges */
-body.festive-season .lights-top::before,
-body.festive-season .lights-bottom::before {
-    content: "";
-    position: absolute;
-    inset: 1px 6px 0;
-    height: 8px;
-    background-repeat: repeat-x;
-    background-size: 28px 8px;
-    background-image:
-        radial-gradient(circle 4.2px at 6px 4px, #ff4b3e 95%, transparent 100%),
-        radial-gradient(circle 4.2px at 20px 4px, #ffd447 95%, transparent 100%);
-    animation: bulbGlow 2s ease-in-out infinite alternate;
-}
-
-body.festive-season .lights-top::after,
-body.festive-season .lights-bottom::after {
-    content: "";
-    position: absolute;
-    inset: 1px 13px 0;
-    height: 8px;
-    background-repeat: repeat-x;
-    background-size: 28px 8px;
-    background-image:
-        radial-gradient(circle 4.2px at 6px 4px, #68f0b2 95%, transparent 100%),
-        radial-gradient(circle 4.2px at 20px 4px, #75c8ff 95%, transparent 100%);
-    animation: bulbGlow 2s ease-in-out 1s infinite alternate;
-}
-
-/* Glowing bulbs on left & right edges */
-body.festive-season .lights-left::before,
-body.festive-season .lights-right::before {
-    content: "";
-    position: absolute;
-    inset: 6px 0 6px 1px;
-    width: 8px;
-    background-repeat: repeat-y;
-    background-size: 8px 28px;
-    background-image:
-        radial-gradient(circle 4.2px at 4px 6px, #ffd447 95%, transparent 100%),
-        radial-gradient(circle 4.2px at 4px 20px, #ff4b3e 95%, transparent 100%);
-    animation: bulbGlow 2s ease-in-out infinite alternate;
-}
-
-body.festive-season .lights-left::after,
-body.festive-season .lights-right::after {
-    content: "";
-    position: absolute;
-    inset: 13px 0 13px 1px;
-    width: 8px;
-    background-repeat: repeat-y;
-    background-size: 8px 28px;
-    background-image:
-        radial-gradient(circle 4.2px at 4px 6px, #75c8ff 95%, transparent 100%),
-        radial-gradient(circle 4.2px at 4px 20px, #68f0b2 95%, transparent 100%);
-    animation: bulbGlow 2s ease-in-out 1s infinite alternate;
-}
-
-@keyframes bulbGlow {
+@keyframes bulbTwinkle {
     0% {
-        filter: brightness(0.85) drop-shadow(0 0 2px rgba(255, 224, 130, 0.45));
+        opacity: 0.72;
     }
     100% {
-        filter: brightness(1.25) drop-shadow(0 0 6px rgba(255, 232, 160, 0.9));
+        opacity: 1;
     }
 }
 
@@ -992,7 +907,7 @@ body.festive-season .lights-right::after {
     }
 
     .hero-box {
-        padding: 32px 36px;
+        padding: 34px 38px;
     }
 
     .hero-box h1 {
@@ -1037,8 +952,8 @@ body.festive-season .lights-right::after {
     body.festive-season .santa-cap {
         top: 0;
         left: -4px;
-        width: 114px;
-        height: 84px;
+        width: 122px;
+        height: 88px;
     }
 }
 
@@ -1062,7 +977,7 @@ body.festive-season .lights-right::after {
     .flashcard-actions,
     .button,
     .santa-cap,
-    .string-lights {
+    .holiday-lights {
         display: none !important;
     }
 
