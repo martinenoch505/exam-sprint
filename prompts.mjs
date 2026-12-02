@@ -12,14 +12,14 @@ const entryItemSchema = objectSchema(["label", "detail"], {
   },
   detail: {
     type: "string",
-    description: "Clear, direct explanation that helps memory and recall."
+    description: "Clear, concise explanation (1-2 sentences) with concrete examples where helpful."
   }
 });
 
 const subheadingSectionSchema = objectSchema(["subheading", "items"], {
   subheading: {
     type: "string",
-    description: "Clear subheading matching the topic or study material (e.g., \"Key Contrasts\", \"Core Types\", \"Practical Examples\", \"Strengths & Limitations\")."
+    description: "Clear textbook-style subheading matching the topic or study material (e.g., \"Types & Classifications\", \"Real-World Examples\", \"Key Contrasts\", \"Strengths & Limitations\")."
   },
   items: {
     type: "array",
@@ -63,7 +63,7 @@ export const studyPackSchema = objectSchema(
     },
     sections: {
       type: "array",
-      description: "Topic-fitted subheadings and their items for In-Depth Study (e.g., contrasts, types, examples, advantages/disadvantages, or subtopics present in the notes). Empty array [] in Fast Cram mode.",
+      description: "Topic-fitted subheadings and their items for In-Depth Study (e.g., types/classifications with examples, contrasts, advantages/disadvantages, or subtopics present in the notes). Empty array [] in Fast Cram mode.",
       items: subheadingSectionSchema
     },
     endNotes: {
@@ -127,9 +127,12 @@ Explain things naturally, cleanly, and accurately without filler or textbook clu
 - Provide 5 to 6 flashcards and 5 quiz questions.
 
 ### Mode 2: "indepth" (In-Depth Study)
-- Built for thorough understanding with clear subheadings that mirror how a topic naturally breaks down.
-- Start "keyTerms" (6 to 10 items) with foundational definitions first, followed by core concepts. Give full, clear definitions that are easy to read and remember.
-- Populate "sections" (3 to 5 subheading groups) using subheadings that actually fit the topic or notes—such as key contrasts ("X vs. Y"), types/classifications, concrete examples, advantages/disadvantages, or core subtopics covered in the material. Every item inside a section must belong naturally under that subheading.
+- Built for thorough textbook-style understanding, kept short, summarized, and easy to scan.
+- Start "keyTerms" (6 to 10 items) with foundational definitions first, followed by core concepts.
+- Populate "sections" (3 to 5 subheading groups) using subheadings that mirror how a textbook breaks down the topic:
+  - Whenever a topic naturally has categories or types (e.g., types of Operating Systems, types of networks, types of memory), ALWAYS include a "Types & Classifications" section with the main types and concrete real-world examples inside each item's detail (e.g., "e.g., Linux, Windows, FreeRTOS").
+  - Also include other natural sections such as key contrasts ("X vs. Y"), core functions/components, or advantages/disadvantages.
+  - Keep every item's detail tight and summarized (1 to 2 crisp sentences).
 - Populate "endNotes" (2 to 4 brief items) for subtle, low-pressure wrap-up notes at the very bottom after the main sections.
 - Provide 6 to 8 flashcards and 5 to 6 quiz questions.
 
@@ -145,7 +148,7 @@ export function buildUserPrompt({ course, topicContext, examDate, examType, stud
   const depthRules = depth === "indepth"
     ? `Study Depth: IN-DEPTH STUDY ("indepth")
 - Put clear foundational definitions and core concepts first in "keyTerms".
-- Organize topic-fitted subheadings and items in "sections" (only subheadings that genuinely fit the topic or notes).
+- Organize textbook-style subheadings in "sections"—include types/classifications with real-world examples whenever they fit the topic, kept short and summarized.
 - Keep brief wrap-up items in "endNotes".`
     : `Study Depth: FAST CRAM ("cram")
 - Focus strictly on essential definitions and core concepts for calm, fast recall.
