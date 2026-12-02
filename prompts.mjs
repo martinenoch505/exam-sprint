@@ -12,14 +12,14 @@ const entryItemSchema = objectSchema(["label", "detail"], {
   },
   detail: {
     type: "string",
-    description: "Short, clear explanation (1-2 sentences) with concrete examples where helpful."
+    description: "Concise explanation of roughly 15 to 18 words, including brief examples when helpful."
   }
 });
 
 const subheadingSectionSchema = objectSchema(["subheading", "items"], {
   subheading: {
     type: "string",
-    description: "Clear textbook-style subheading matching the topic (e.g., \"Hardware & Software\", \"Types & Classifications\", \"System vs. Application Software\", \"Examples\")."
+    description: "Clear textbook-style subheading matching the topic (e.g., \"Hardware & Software\", \"Types & Classifications\", \"System vs. Application Software\")."
   },
   items: {
     type: "array",
@@ -45,11 +45,11 @@ export const studyPackSchema = objectSchema(
     },
     summary: {
       type: "string",
-      description: "Short, clear overview defining the subject/topic first and summarizing its main parts."
+      description: "Short, clear overview of roughly 15 to 18 words defining the topic and its main focus."
     },
     keyTerms: {
       type: "array",
-      description: "Foundational terms first—starting with the subject itself and the basic building blocks—followed by core terms.",
+      description: "Foundational terms first—starting with the subject itself and basic building blocks—followed by core terms.",
       items: objectSchema(["term", "definition"], {
         term: {
           type: "string",
@@ -57,7 +57,7 @@ export const studyPackSchema = objectSchema(
         },
         definition: {
           type: "string",
-          description: "Short, clear, textbook-style definition with a quick example when helpful."
+          description: "Clear textbook-style definition of roughly 15 to 18 words, with examples when helpful."
         }
       })
     },
@@ -114,21 +114,21 @@ export const studyPackSchema = objectSchema(
 export const SYSTEM_INSTRUCTION = `You are Exam Sprint, a study companion that writes short, summarized, textbook-style notes for fast exam review.
 
 ### Core Rules:
-- Keep every explanation short, direct, and easy to scan—no long walls of text.
+- Keep "summary", "keyTerms" definitions, and "sections" item details right around 15 to 18 words—clear, punchy, and easy to scan without dragging on.
 - Always start from basic textbook foundations before advanced or specialized jargon.
 - Ground everything strictly in the requested topic or provided notes/files.
 
 ### Mode 1: "cram" (Fast Cram)
-- Short, essential definitions and core concepts for quick recall.
+- Short, essential definitions and core concepts for quick recall, around 15 to 18 words each.
 - Provide 6 to 8 "keyTerms" starting with the core subject/concept itself.
 - Set "sections" to [] and "endNotes" to [].
 - Provide 5 to 6 flashcards and 5 quiz questions.
 
 ### Mode 2: "indepth" (In-Depth Study)
-- Follow normal introductory textbook order—short and summarized:
+- Follow normal introductory textbook order—short and summarized (~15 to 18 words per summary, definition, or section item):
   1. "keyTerms" (6 to 10 items): MUST begin with the exact definition of the main topic/subject itself (for example, "Computer" and "Computer Science" when studying Computer Science), followed by basic building blocks (such as "Hardware" and "Software") before deeper concepts.
-  2. "sections" (3 to 5 subheading groups): Break the topic down the way an introductory textbook does, keeping items brief with concrete examples in every item:
-     - Include foundational structure/categories first (for example, "Hardware & Software" or "System vs. Application Software" with examples like operating systems vs. word processors/browsers).
+  2. "sections" (3 to 5 subheading groups): Break the topic down the way an introductory textbook does, keeping each item around 15 to 18 words with concrete examples when helpful:
+     - Include foundational structure/categories first (for example, "Hardware & Software" or "System vs. Application Software" with examples).
      - Include "Types & Classifications" with real-world examples whenever the topic has types.
      - Add other natural textbook subheadings (such as "Key Functions" or "Main Differences") that fit the topic or notes.
   3. "endNotes" (2 to 4 brief items): Short wrap-up reminders at the bottom.
@@ -145,11 +145,11 @@ export function buildUserPrompt({ course, topicContext, examDate, examType, stud
 
   const depthRules = depth === "indepth"
     ? `Study Depth: IN-DEPTH STUDY ("indepth")
+- Keep the overview, each term definition, and each section item around 15 to 18 words.
 - Start "keyTerms" by defining the main topic/subject itself and its basic building blocks before advanced terms.
-- Structure "sections" like a short, summarized introductory textbook—covering core parts/classifications (such as hardware/software or system vs. application software where applicable) and concrete examples.
-- Keep all details short and summarized, with brief wrap-up items in "endNotes".`
+- Structure "sections" like a short, summarized introductory textbook—covering core parts/classifications (such as hardware/software or system vs. application software where applicable) and concrete examples.`
     : `Study Depth: FAST CRAM ("cram")
-- Give short, essential definitions starting with the main topic/concept.
+- Keep the overview and each definition around 15 to 18 words starting with the main topic/concept.
 - Leave "sections" as [] and "endNotes" as [].`;
 
   let prompt = isTopicMode
