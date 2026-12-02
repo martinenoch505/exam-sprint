@@ -26,6 +26,7 @@
         </header>
 
         <section class="hero">
+            <span class="santa-cap" aria-hidden="true"></span>
             <div class="hero-box">
                 <p class="eyebrow hero-eyebrow">Calm exam study space</p>
                 <h1>Make the last hours count.</h1>
@@ -228,6 +229,14 @@
             </section>
         </section>
     </main>
+
+    <script>
+      (() => {
+        const now = new Date();
+        const active = (now.getMonth() === 11 && now.getDate() >= 1) || (now.getMonth() === 0 && now.getDate() <= 10);
+        if (active) document.body.classList.add("festive-season");
+      })();
+    </script>
     <script src="/app.js"></script>
 </body>
 
