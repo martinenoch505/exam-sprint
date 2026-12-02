@@ -27,7 +27,8 @@
 
         <section class="hero">
             <span class="santa-cap" aria-hidden="true">
-                <svg viewBox="0 0 140 100" width="100%" height="100%" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <img src="/santa-cap.png" alt="" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
+                <svg viewBox="0 0 140 100" width="100%" height="100%" fill="none" style="display:none" xmlns="http://www.w3.org/2000/svg">
                     <defs>
                         <radialGradient id="velvetBody" cx="35%" cy="25%" r="75%">
                             <stop offset="0%" stop-color="#ff4b3e" />
@@ -36,45 +37,22 @@
                         </radialGradient>
                         <linearGradient id="furTrim" x1="0" y1="0" x2="0" y2="1">
                             <stop offset="0%" stop-color="#ffffff" />
-                            <stop offset="75%" stop-color="#f5efea" />
                             <stop offset="100%" stop-color="#ddd2c9" />
                         </linearGradient>
-                        <radialGradient id="pomFur" cx="35%" cy="30%" r="70%">
-                            <stop offset="0%" stop-color="#ffffff" />
-                            <stop offset="75%" stop-color="#f4ede7" />
-                            <stop offset="100%" stop-color="#d8ccc2" />
-                        </radialGradient>
-                        <filter id="hatDrop" x="-15%" y="-15%" width="135%" height="135%">
-                            <feDropShadow dx="0" dy="4" stdDeviation="3.5" flood-color="#091510" flood-opacity="0.32" />
-                        </filter>
                     </defs>
-                    <g filter="url(#hatDrop)">
-                        <!-- Hat crown & curved tail -->
-                        <path d="M26 62C25 32 45 14 72 14C98 14 116 29 121 51C112 43 97 36 82 37C71 46 66 54 64 63Z" fill="url(#velvetBody)" />
-                        <!-- Velvet sheen & fold shadow -->
-                        <path d="M44 54C47 35 61 24 79 22" stroke="#ff8a80" stroke-width="3" stroke-linecap="round" opacity="0.4" />
-                        <path d="M64 62C67 51 74 42 84 37C76 44 72 52 70 62Z" fill="#5a0804" opacity="0.45" />
-                        <!-- Fluffy fur cuff -->
-                        <path d="M16 60C16 56 20 54 25 54H65C70 54 74 57 74 62C74 67 70 70 65 70H25C19 70 16 67 16 60Z" fill="url(#furTrim)" />
-                        <!-- Soft tuft bumps along trim -->
-                        <circle cx="24" cy="56" r="5" fill="#ffffff" />
-                        <circle cx="35" cy="55" r="5.5" fill="#ffffff" />
-                        <circle cx="47" cy="55" r="5.5" fill="#ffffff" />
-                        <circle cx="59" cy="56" r="5" fill="#ffffff" />
-                        <!-- Fluffy pom-pom -->
-                        <circle cx="122" cy="53" r="11" fill="url(#pomFur)" />
-                        <circle cx="116" cy="48" r="4.5" fill="#ffffff" />
-                        <circle cx="127" cy="49" r="4.5" fill="#ffffff" />
-                        <circle cx="122" cy="59" r="4.5" fill="#f7f1ec" />
-                    </g>
+                    <path d="M26 62C25 32 45 14 72 14C98 14 116 29 121 51C112 43 97 36 82 37C71 46 66 54 64 63Z" fill="url(#velvetBody)" />
+                    <path d="M16 60C16 56 20 54 25 54H65C70 54 74 57 74 62C74 67 70 70 65 70H25C19 70 16 67 16 60Z" fill="url(#furTrim)" />
+                    <circle cx="122" cy="53" r="11" fill="#ffffff" />
                 </svg>
             </span>
 
             <div class="hero-box">
                 <div class="holiday-lights" id="holiday-lights" aria-hidden="true"></div>
-                <p class="eyebrow hero-eyebrow">Calm exam study space</p>
-                <h1>Make the last hours count.</h1>
-                <p>A quiet space to read clearly, connect ideas, and remember what you study.</p>
+                <div class="hero-content">
+                    <p class="eyebrow hero-eyebrow">Calm exam study space</p>
+                    <h1>Make the last hours count.</h1>
+                    <p>A quiet space to read clearly, connect ideas, and remember what you study.</p>
+                </div>
             </div>
             <div class="exam-badges">
                 <span id="badge-date">Set your exam date</span>
@@ -285,36 +263,39 @@
         const heroBox = document.querySelector(".hero-box");
         if (!container || !heroBox) return;
 
-        const colors = ["#ff3b30", "#ffcc00", "#34c759", "#38bdf8", "#ff6b9d", "#ff9500"];
+        const colors = ["#ff2d20", "#ffd60a", "#30d158", "#38bdf8", "#ff5ec4", "#ff9f0a"];
         const svgNS = "http://www.w3.org/2000/svg";
 
-        function makeBulb(x, y, angleDeg, color, idx) {
+        function makeOvalBulb(x, y, angleDeg, color, idx) {
           const g = document.createElementNS(svgNS, "g");
           g.setAttribute("transform", `translate(${x.toFixed(1)}, ${y.toFixed(1)}) rotate(${angleDeg})`);
 
           const socket = document.createElementNS(svgNS, "rect");
           socket.setAttribute("x", "-3.5");
-          socket.setAttribute("y", "-2");
+          socket.setAttribute("y", "-4");
           socket.setAttribute("width", "7");
-          socket.setAttribute("height", "5");
-          socket.setAttribute("rx", "1.5");
-          socket.setAttribute("fill", "#232927");
+          socket.setAttribute("height", "4.5");
+          socket.setAttribute("rx", "1.2");
+          socket.setAttribute("fill", "#161d1a");
 
-          const bulb = document.createElementNS(svgNS, "path");
-          bulb.setAttribute("d", "M0 2.5C4.6 2.5 7 6.5 7 10.5C7 14.2 3.9 17 0 17C-3.9 17 -7 14.2 -7 10.5C-7 6.5 -4.6 2.5 0 2.5Z");
+          const bulb = document.createElementNS(svgNS, "ellipse");
+          bulb.setAttribute("cx", "0");
+          bulb.setAttribute("cy", "5.5");
+          bulb.setAttribute("rx", "5.5");
+          bulb.setAttribute("ry", "8");
           bulb.setAttribute("fill", color);
-          bulb.style.animation = `bulbTwinkle 1.6s ease-in-out ${(idx * 0.18).toFixed(2)}s infinite alternate`;
-          bulb.style.filter = `drop-shadow(0 0 6px ${color})`;
+          bulb.style.animation = `bulbBright 1.35s ease-in-out ${(idx * 0.14).toFixed(2)}s infinite alternate`;
+          bulb.style.filter = `drop-shadow(0 0 8px ${color})`;
 
-          const shine = document.createElementNS(svgNS, "ellipse");
-          shine.setAttribute("cx", "-2.2");
-          shine.setAttribute("cy", "8.2");
-          shine.setAttribute("rx", "1.5");
-          shine.setAttribute("ry", "3");
-          shine.setAttribute("fill", "#ffffff");
-          shine.setAttribute("opacity", "0.75");
+          const highlight = document.createElementNS(svgNS, "ellipse");
+          highlight.setAttribute("cx", "-1.8");
+          highlight.setAttribute("cy", "3.2");
+          highlight.setAttribute("rx", "1.6");
+          highlight.setAttribute("ry", "3.2");
+          highlight.setAttribute("fill", "#ffffff");
+          highlight.setAttribute("opacity", "0.85");
 
-          g.append(socket, bulb, shine);
+          g.append(socket, bulb, highlight);
           return g;
         }
 
@@ -329,37 +310,37 @@
           svg.setAttribute("width", String(w));
           svg.setAttribute("height", String(h));
 
-          // Cord hugging all 4 edges
-          const pad = 6;
+          // Cord around the outer perimeter
+          const pad = 4;
           const cord = document.createElementNS(svgNS, "rect");
           cord.setAttribute("x", String(pad));
           cord.setAttribute("y", String(pad));
           cord.setAttribute("width", String(Math.max(0, w - pad * 2)));
           cord.setAttribute("height", String(Math.max(0, h - pad * 2)));
-          cord.setAttribute("rx", "18");
+          cord.setAttribute("rx", "19");
           cord.setAttribute("fill", "none");
-          cord.setAttribute("stroke", "rgba(255,255,255,0.45)");
+          cord.setAttribute("stroke", "rgba(255,255,255,0.55)");
           cord.setAttribute("stroke-width", "1.8");
           svg.appendChild(cord);
 
           let idx = 0;
-          const step = 34;
+          const step = 30;
 
-          // Top edge (hang inward/down slightly so top border stays clean)
-          for (let x = 28; x <= w - 28; x += step) {
-            svg.appendChild(makeBulb(x, pad, 0, colors[idx % colors.length], idx++));
+          // Top edge
+          for (let x = 26; x <= w - 26; x += step) {
+            svg.appendChild(makeOvalBulb(x, pad, 0, colors[idx % colors.length], idx++));
           }
           // Bottom edge
-          for (let x = 28; x <= w - 28; x += step) {
-            svg.appendChild(makeBulb(x, h - pad, 180, colors[idx % colors.length], idx++));
+          for (let x = 26; x <= w - 26; x += step) {
+            svg.appendChild(makeOvalBulb(x, h - pad, 180, colors[idx % colors.length], idx++));
           }
           // Left edge
-          for (let y = 32; y <= h - 32; y += step) {
-            svg.appendChild(makeBulb(pad, y, 90, colors[idx % colors.length], idx++));
+          for (let y = 30; y <= h - 30; y += step) {
+            svg.appendChild(makeOvalBulb(pad, y, 90, colors[idx % colors.length], idx++));
           }
           // Right edge
-          for (let y = 32; y <= h - 32; y += step) {
-            svg.appendChild(makeBulb(w - pad, y, -90, colors[idx % colors.length], idx++));
+          for (let y = 30; y <= h - 30; y += step) {
+            svg.appendChild(makeOvalBulb(w - pad, y, -90, colors[idx % colors.length], idx++));
           }
 
           container.appendChild(svg);
