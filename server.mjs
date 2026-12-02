@@ -14,7 +14,7 @@ if (envResult.error && envResult.error.code !== "ENOENT") console.warn("Could no
 const app = express();
 const port = Number(process.env.PORT || 3000);
 const maxFiles = 30;
-const maxFileBytes = 8 * 1024 * 1024;
+const maxFileBytes = 25 * 1024 * 1024;
 const maxPastedNotesChars = 50000;
 const rateLimitWindowMs = Number(process.env.RATE_LIMIT_WINDOW_MS || 15 * 60 * 1000);
 const rateLimitMax = Number(process.env.RATE_LIMIT_MAX || 8);
@@ -93,11 +93,50 @@ function isNetworkOrConnectError(error) {
 }
 
 function validateStudyPack(pack) {
-  const validTerms = Array.isArray(pack?.keyTerms) && pack.keyTerms.every(item => hasOnly(item, ["term", "definition"]) && nonEmptyString(item.term) && nonEmptyString(item.definition));
-  const validPlan = Array.isArray(pack?.studyPlan) && pack.studyPlan.every(item => hasOnly(item, ["step", "topic", "duration", "focus"]) && nonEmptyString(item.step) && nonEmptyString(item.topic) && nonEmptyString(item.duration) && nonEmptyString(item.focus));
-  const validCards = Array.isArray(pack?.flashcards) && pack.flashcards.every(item => hasOnly(item, ["question", "answer"]) && nonEmptyString(item.question) && nonEmptyString(item.answer));
-  const validQuiz = Array.isArray(pack?.quiz) && pack.quiz.every(item => hasOnly(item, ["question", "options", "correctIndex", "explanation"]) && nonEmptyString(item.question) && Array.isArray(item.options) && item.options.length >= 2 && item.options.every(nonEmptyString) && Number.isInteger(item.correctIndex) && item.correctIndex >= 0 && item.correctIndex < item.options.length && nonEmptyString(item.explanation));
-  if (!hasOnly(pack, ["title", "summary", "keyTerms", "studyPlan", "flashcards", "quiz"]) || !nonEmptyString(pack.title) || !nonEmptyString(pack.summary) || !validTerms || !validPlan || !validCards || !validQuiz) throw apiError(502, "The AI returned an invalid study-pack format. Please try again.");
+  const validTerms = Array.isArray(pack?.keyTerms) &&
+    pack.keyTerms.length > 0 &&
+    pack.keyTerms.every(item => hasOnly(item, ["term", "definition"]) && nonEmptyString(item.term) && nonEmptyString(item.definition));
+
+  const validSections = Array.isArray(pack?.sections) &&
+    pack.sections.every(sec =>
+      hasOnly(sec, ["subheading", "items"]) &&
+      nonEmptyString(sec.subheading) &&
+      Array.isArray(sec.items) &&
+      sec.items.every(item => hasOnly(item, ["label", "detail"]) && nonEmptyString(item.label) && nonEmptyString(item.detail))
+    );
+
+  const validEndNotes = Array.isArray(pack?.endNotes) &&
+    pack.endNotes.every(note => hasOnly(note, ["label", "detail"]) && nonEmptyString(note.label) && nonEmptyString(note.detail));
+
+  const validCards = Array.isArray(pack?.flashcards) &&
+    pack.flashcards.every(item => hasOnly(item, ["question", "answer"]) && nonEmptyString(item.question) && nonEmptyString(item.answer));
+
+  const validQuiz = Array.isArray(pack?.quiz) &&
+    pack.quiz.every(item =>
+      hasOnly(item, ["question", "options", "correctIndex", "explanation"]) &&
+      nonEmptyString(item.question) &&
+      Array.isArray(item.options) &&
+      item.options.length >= 2 &&
+      item.options.every(nonEmptyString) &&
+      Number.isInteger(item.correctIndex) &&
+      item.correctIndex >= 0 &&
+      item.correctIndex < item.options.length &&
+      nonEmptyString(item.explanation)
+    );
+
+  if (
+    !hasOnly(pack, ["title", "summary", "keyTerms", "sections", "endNotes", "flashcards", "quiz"]) ||
+    !nonEmptyString(pack.title) ||
+    !nonEmptyString(pack.summary) ||
+    !validTerms ||
+    !validSections ||
+    !validEndNotes ||
+    !validCards ||
+    !validQuiz
+  ) {
+    throw apiError(502, "The AI returned an invalid study-pack format. Please try again.");
+  }
+
   return pack;
 }
 
@@ -195,7 +234,7 @@ app.post("/api/study-pack", rateLimitStudyPack, upload.array("files", maxFiles),
   }
 });
 app.use((error, _req, res, _next) => {
-  if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") return res.status(413).json({ error: "Each file must be 8 MB or smaller." });
+  if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") return res.status(413).json({ error: "Each file must be 25 MB or smaller." });
   if (error instanceof multer.MulterError) return res.status(400).json({ error: "Upload limit reached. Add up to 30 supported files." });
   if (error?.status) return res.status(error.status).json({ error: error.message });
   console.error(error); return res.status(500).json({ error: "Something unexpected happened. Please try again." });
