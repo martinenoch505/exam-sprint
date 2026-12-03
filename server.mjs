@@ -216,7 +216,13 @@ async function generateStudyPack(fields, files) {
   if (!apiKey) throw apiError(400, "Missing GEMINI_API_KEY in .env");
 
   const mode = fields?.mode === "notes" ? "notes" : "topic";
-  const parts = [{ text: buildUserPrompt({ ...fields, files, mode }) }];
+  const sessionMode = fields?.sessionMode === "shared" ? "shared" : "solo";
+  const rawCount = Number(fields?.questionCount);
+  const questionCount = Number.isFinite(rawCount) && rawCount > 0
+    ? Math.max(5, Math.min(45, Math.round(rawCount)))
+    : (sessionMode === "shared" ? 35 : 10);
+
+  const parts = [{ text: buildUserPrompt({ ...fields, files, mode, sessionMode, questionCount }) }];
   if (mode === "notes") {
     for (const file of files) {
       if (file.mimetype === "text/plain") {
@@ -286,7 +292,6 @@ app.post("/api/study-pack", rateLimitStudyPack, upload.array("files", maxFiles),
   }
 });
 
-// Share a study pack and get a short room code
 app.post("/api/shared-packs", requireDb, async (req, res, next) => {
   try {
     const pack = validateStudyPack(req.body?.pack);
@@ -309,7 +314,6 @@ app.post("/api/shared-packs", requireDb, async (req, res, next) => {
   }
 });
 
-// Fetch a shared study pack and its leaderboard
 app.get("/api/shared-packs/:code", requireDb, async (req, res, next) => {
   try {
     const code = String(req.params.code || "").trim().toUpperCase();
@@ -337,7 +341,6 @@ app.get("/api/shared-packs/:code", requireDb, async (req, res, next) => {
   }
 });
 
-// Submit a quiz score under a participant display name
 app.post("/api/shared-packs/:code/scores", requireDb, async (req, res, next) => {
   try {
     const code = String(req.params.code || "").trim().toUpperCase();
@@ -377,22 +380,4 @@ app.post("/api/shared-packs/:code/scores", requireDb, async (req, res, next) => 
 
     res.status(201).json({ entry: inserted.rows[0] });
   } catch (error) {
-    next(error);
-  }
-});
-
-app.use((error, _req, res, _next) => {
-  if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") return res.status(413).json({ error: "Each file must be 25 MB or smaller." });
-  if (error instanceof multer.MulterError) return res.status(400).json({ error: "Upload limit reached. Add up to 30 supported files." });
-  if (error?.status) return res.status(error.status).json({ error: error.message });
-  console.error(error); return res.status(500).json({ error: "Something unexpected happened. Please try again." });
-});
-
-initDb()
-  .then(() => {
-    app.listen(port, () => console.log(`Exam Sprint is running at http://localhost:${port}`));
-  })
-  .catch(err => {
-    console.error("Failed to initialize database:", err);
-    app.listen(port, () => console.log(`Exam Sprint is running (DB init pending) at http://localhost:${port}`));
-  });
+    next
