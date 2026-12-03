@@ -1,19 +1,22 @@
 const $ = selector => document.querySelector(selector);
+
 const state = {
   mode: 'topic',
   studyDepth: 'cram',
+  sessionMode: 'solo', // 'solo' | 'shared'
   files: [],
   pack: null,
   activeCard: 0,
   activeQuiz: 0,
   score: 0,
   answered: false,
+  quizCompleted: false,
+  scoreSubmitted: false,
   roomCode: null,
   participantName: '',
-  timerSeconds: null, // null = untimed; or e.g. 120, 300, 600
+  timerSeconds: 300, // default 5 mins when timed, or null for untimed
   timeRemaining: null,
   quizStartedAt: null,
-  quizFinished: false,
   scores: []
 };
 
@@ -22,7 +25,7 @@ let timerIntervalId = null;
 const form = $('#pack-form');
 const fileInput = $('#files');
 const cameraInput = $('#camera');
-const status = $('#status');
+const statusEl = $('#status');
 const STORAGE_KEY = 'exam-sprint-study-pack';
 const NAME_STORAGE_KEY = 'exam-sprint-participant-name';
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
@@ -37,7 +40,12 @@ const ALLOWED_MIME_TYPES = new Set([
 const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.pdf', '.txt']);
 
 function setStatus(message) {
-  if (status) status.textContent = message;
+  if (statusEl) statusEl.textContent = message;
+}
+
+function setScoreStatus(message) {
+  const el = $('#score-status');
+  if (el) el.textContent = message;
 }
 
 function isPermittedFile(file) {
@@ -73,7 +81,7 @@ function setStudyDepth(depth) {
   const isIndepth = state.studyDepth === 'indepth';
 
   const cramBtn = $('#depth-cram-btn');
-  const indepthBtn = $('#depth-indep-btn');
+  const indepthBtn = $('#depth-indepth-btn');
 
   if (cramBtn) {
     cramBtn.classList.toggle('active', !isIndepth);
@@ -112,14 +120,35 @@ function setMode(mode) {
   const courseInput = $('#course');
   if (isTopic) {
     if (labelText) labelText.textContent = 'Topic to study';
-    if (courseInput) courseInput.placeholder = 'e.g. Operating Systems or Report Writing';
+    if (courseInput) courseInput.placeholder = 'e.g. Computer Science or Operating Systems';
     const consent = $('#consent');
     if (consent) consent.checked = true;
   } else {
     if (labelText) labelText.textContent = 'Course name';
-    if (courseInput) courseInput.placeholder = 'e.g. Communication & Technical Writing';
+    if (courseInput) courseInput.placeholder = 'e.g. Introduction to Computer Science';
   }
   updateHeader();
+}
+
+function setSessionMode(mode) {
+  state.sessionMode = mode === 'shared' ? 'shared' : 'solo';
+  const isShared = state.sessionMode === 'shared';
+
+  $('#session-solo-btn')?.classList.toggle('active', !isShared);
+  $('#session-shared-btn')?.classList.toggle('active', isShared);
+
+  const countSelect = $('#question-count-select');
+  if (countSelect) {
+    // Default to 35 questions when switching to shared room if user hasn't picked a higher custom value
+    if (isShared && Number(countSelect.value) < 30) {
+      countSelect.value = '35';
+    } else if (!isShared && Number(countSelect.value) >= 30) {
+      countSelect.value = '10';
+    }
+  }
+
+  const sharedBox = $('#shared-room-controls');
+  if (sharedBox) sharedBox.hidden = !isShared;
 }
 
 function makeChip(file, index) {
@@ -245,6 +274,10 @@ function renderEndNotes(endNotes) {
 function switchTab(tab) {
   document.querySelectorAll('.tab').forEach(button => button.classList.toggle('active', button.dataset.tab === tab));
   document.querySelectorAll('.panel').forEach(panel => panel.classList.toggle('active', panel.dataset.panel === tab));
+
+  if (tab === 'quiz' && state.pack && !state.quizCompleted && !timerIntervalId && state.timerSeconds) {
+    startQuizTimer(state.timerSeconds);
+  }
 }
 
 function stopQuizTimer() {
@@ -266,44 +299,114 @@ function renderTimerDisplay() {
   if (!el) return;
   if (!state.timerSeconds || state.timeRemaining === null) {
     el.textContent = 'Untimed';
+    el.classList.remove('urgent');
     return;
   }
-  el.textContent = formatClock(state.timeRemaining);
+  el.textContent = `⏱ ${formatClock(state.timeRemaining)}`;
+  el.classList.toggle('urgent', state.timeRemaining <= 30);
 }
 
-function startQuizSession(seconds = null) {
+async function autoSubmitOnTimeout() {
+  stopQuizTimer();
+  state.timeRemaining = 0;
+  renderTimerDisplay();
+  finishQuiz('Time is up! Your quiz has been submitted.');
+}
+
+function startQuizTimer(seconds) {
+  stopQuizTimer();
+  const parsed = Number(seconds);
+  if (!parsed || parsed <= 0) {
+    state.timerSeconds = null;
+    state.timeRemaining = null;
+    renderTimerDisplay();
+    return;
+  }
+  state.timerSeconds = parsed;
+  if (state.timeRemaining === null || state.timeRemaining <= 0) {
+    state.timeRemaining = parsed;
+  }
+  if (!state.quizStartedAt) state.quizStartedAt = Date.now();
+  renderTimerDisplay();
+
+  timerIntervalId = setInterval(() => {
+    state.timeRemaining -= 1;
+    renderTimerDisplay();
+    if (state.timeRemaining <= 0) {
+      autoSubmitOnTimeout();
+    }
+  }, 1000);
+}
+
+function startFreshQuiz(seconds = null) {
   stopQuizTimer();
   state.activeQuiz = 0;
   state.score = 0;
   state.answered = false;
-  state.quizFinished = false;
+  state.quizCompleted = false;
+  state.scoreSubmitted = false;
   state.quizStartedAt = Date.now();
-  state.timerSeconds = seconds && seconds > 0 ? Number(seconds) : null;
-  state.timeRemaining = state.timerSeconds;
-  renderTimerDisplay();
-  renderQuiz();
 
-  if (state.timerSeconds) {
-    timerIntervalId = setInterval(() => {
-      state.timeRemaining -= 1;
-      renderTimerDisplay();
-      if (state.timeRemaining <= 0) {
-        stopQuizTimer();
-        state.quizFinished = true;
-        if ($('#quiz-feedback')) {
-          $('#quiz-feedback').textContent = 'Time is up! Submit your name and score to the leaderboard.';
-        }
-        $('#quiz-options')?.querySelectorAll('input').forEach(input => { input.disabled = true; });
-      }
-    }, 1000);
+  const chosenSeconds = seconds !== null ? Number(seconds) : Number($('#timer-select')?.value || 0);
+  if (chosenSeconds > 0) {
+    state.timerSeconds = chosenSeconds;
+    state.timeRemaining = chosenSeconds;
+    startQuizTimer(chosenSeconds);
+  } else {
+    state.timerSeconds = null;
+    state.timeRemaining = null;
+    renderTimerDisplay();
   }
+
+  setScoreStatus('');
+  renderQuiz();
+}
+
+async function finishQuiz(reasonMessage = 'Quiz completed!') {
+  stopQuizTimer();
+  state.quizCompleted = true;
+  const quiz = state.pack?.quiz || [];
+  const total = quiz.length;
+
+  $('#quiz-count').textContent = `Completed (${total} questions)`;
+  $('#quiz-score').textContent = `${state.score} / ${total} correct`;
+  $('#quiz-question').textContent = `${reasonMessage} You scored ${state.score} out of ${total}.`;
+  $('#quiz-options').replaceChildren();
+  $('#toggle-explanation').hidden = true;
+  $('#quiz-explanation').hidden = true;
+
+  const nextBtn = $('#next-question');
+  if (nextBtn) {
+    nextBtn.textContent = 'Restart quiz';
+    nextBtn.disabled = false;
+  }
+
+  if (state.roomCode && !state.scoreSubmitted) {
+    const name = ($('#participant-name')?.value || state.participantName || '').trim();
+    if (name) {
+      try {
+        await submitQuizScore(name);
+        $('#quiz-feedback').textContent = `Score automatically posted to room ${state.roomCode} as ${name}.`;
+        return;
+      } catch (err) {
+        $('#quiz-feedback').textContent = `Finished! Enter your name and tap "Post score to room" (${err.message}).`;
+        return;
+      }
+    }
+  }
+
+  $('#quiz-feedback').textContent = state.roomCode
+    ? 'Enter your name and tap "Post score to room" to add your result to the room leaderboard.'
+    : 'Create or join a shared room under "Save & share" to post your score to a group leaderboard.';
 }
 
 function renderLeaderboard() {
   const list = $('#leaderboard-list');
   if (!list) return;
   if (!state.scores.length) {
-    list.replaceChildren();
+    const empty = document.createElement('li');
+    empty.textContent = 'No scores posted yet.';
+    list.replaceChildren(empty);
     return;
   }
   list.replaceChildren(
@@ -316,25 +419,60 @@ function renderLeaderboard() {
   );
 }
 
+function getShareUrl(code) {
+  const url = new URL(window.location.href);
+  url.searchParams.set('room', code);
+  return url.toString();
+}
+
+async function openShareOptions(code) {
+  const shareUrl = getShareUrl(code);
+  const shareText = `Join my Exam Sprint study room (${state.pack?.title || 'Quiz'}) with code ${code}: ${shareUrl}`;
+
+  if (navigator.share) {
+    try {
+      await navigator.share({
+        title: `Exam Sprint Room ${code}`,
+        text: shareText,
+        url: shareUrl
+      });
+      return 'Shared via your device share menu.';
+    } catch (err) {
+      if (err?.name === 'AbortError') return `Room code ${code} ready (share sheet closed).`;
+    }
+  }
+
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(shareText);
+      return `Room code ${code} and invite link copied to clipboard!`;
+    } catch (_) {}
+  }
+
+  return `Room code: ${code} — Link: ${shareUrl}`;
+}
+
 async function shareCurrentPack() {
-  if (!state.pack) return;
+  if (!state.pack) throw new Error('Generate or open a study pack first.');
   const res = await fetch('/api/shared-packs', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ pack: state.pack })
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Could not share study pack.');
+  if (!res.ok) throw new Error(data.error || 'Could not create share code.');
+
   state.roomCode = data.code;
   if ($('#room-code-display')) $('#room-code-display').textContent = data.code;
-  return data.code;
+  await refreshLeaderboard();
+  return openShareOptions(data.code);
 }
 
 async function joinSharedRoom(codeInput, nameInput) {
   const code = String(codeInput || '').trim().toUpperCase();
   const name = String(nameInput || '').trim();
-  if (!code) throw new Error('Enter a room code.');
-  if (!name) throw new Error('Enter your name so the group knows who played.');
+  if (!code) throw new Error('Enter a room code (e.g. ABC-123).');
+  if (!name) throw new Error('Enter your name so the group knows who is playing.');
 
   const res = await fetch(`/api/shared-packs/${encodeURIComponent(code)}`);
   const data = await res.json();
@@ -346,23 +484,29 @@ async function joinSharedRoom(codeInput, nameInput) {
   try { localStorage.setItem(NAME_STORAGE_KEY, name); } catch (_) {}
 
   if ($('#room-code-display')) $('#room-code-display').textContent = data.code;
+  if ($('#join-room-code')) $('#join-room-code').value = data.code;
   renderLeaderboard();
   showPack(data.pack, { silent: false });
 }
 
-async function submitQuizScore() {
-  if (!state.pack || !state.roomCode) {
-    throw new Error('Share or join a room code first to post to the group leaderboard.');
+async function submitQuizScore(explicitName = '') {
+  if (!state.pack) throw new Error('No study pack loaded.');
+  if (!state.roomCode) {
+    throw new Error('Create a share code under "Save & share" or join a room first.');
   }
-  const name = ($('#participant-name')?.value || state.participantName || '').trim();
+  const name = (explicitName || $('#participant-name')?.value || state.participantName || '').trim();
   if (!name) {
-    throw new Error('Enter your name before submitting your score.');
+    throw new Error('Enter your name before posting your score.');
   }
   state.participantName = name;
   try { localStorage.setItem(NAME_STORAGE_KEY, name); } catch (_) {}
 
   const totalQuestions = (state.pack.quiz || []).length;
-  const elapsedSeconds = state.quizStartedAt ? Math.max(0, Math.round((Date.now() - state.quizStartedAt) / 1000)) : null;
+  if (totalQuestions <= 0) throw new Error('No quiz questions to score.');
+
+  const elapsedSeconds = state.quizStartedAt
+    ? Math.max(1, Math.round((Date.now() - state.quizStartedAt) / 1000))
+    : null;
 
   const res = await fetch(`/api/shared-packs/${encodeURIComponent(state.roomCode)}/scores`, {
     method: 'POST',
@@ -376,8 +520,9 @@ async function submitQuizScore() {
     })
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Could not submit score.');
+  if (!res.ok) throw new Error(data.error || 'Could not post score.');
 
+  state.scoreSubmitted = true;
   await refreshLeaderboard();
   return data.entry;
 }
@@ -398,10 +543,11 @@ function showPack(pack, options = {}) {
   state.activeQuiz = 0;
   state.score = 0;
   state.answered = false;
+  state.quizCompleted = false;
+  state.scoreSubmitted = false;
   state.timerSeconds = null;
   state.timeRemaining = null;
   state.quizStartedAt = Date.now();
-  state.quizFinished = false;
 
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(pack));
@@ -470,7 +616,7 @@ function restoreSavedPack() {
 }
 
 function renderFlashcard() {
-  const cards = state.pack.flashcards || [];
+  const cards = state.pack?.flashcards || [];
   if (!cards.length) {
     $('#card-counter').textContent = 'No flashcards available';
     $('#card-progress').textContent = '0 / 0';
@@ -493,12 +639,13 @@ function renderFlashcard() {
 }
 
 function advanceCard() {
+  if (!state.pack?.flashcards?.length) return;
   state.activeCard = (state.activeCard + 1) % state.pack.flashcards.length;
   renderFlashcard();
 }
 
 function renderQuiz() {
-  const quiz = state.pack.quiz || [];
+  const quiz = state.pack?.quiz || [];
   if (!quiz.length) {
     $('#quiz-count').textContent = 'No practice questions available';
     $('#quiz-score').textContent = '0 correct';
@@ -510,14 +657,28 @@ function renderQuiz() {
     $('#next-question').disabled = true;
     return;
   }
+
+  if (state.quizCompleted) {
+    finishQuiz('Quiz completed!');
+    return;
+  }
+
   const item = quiz[state.activeQuiz];
+  const isLast = state.activeQuiz === quiz.length - 1;
   state.answered = false;
-  $('#next-question').disabled = state.quizFinished;
+
+  const nextBtn = $('#next-question');
+  if (nextBtn) {
+    nextBtn.disabled = false;
+    nextBtn.textContent = isLast ? 'Finish quiz ✓' : 'Next question →';
+  }
+
   $('#quiz-count').textContent = `Question ${state.activeQuiz + 1} of ${quiz.length}`;
   $('#quiz-score').textContent = `${state.score} correct`;
   $('#quiz-question').textContent = item.question;
   $('#quiz-feedback').textContent = '';
   $('#toggle-explanation').hidden = true;
+  $('#toggle-explanation').textContent = 'Show explanation';
   $('#quiz-explanation').hidden = true;
   $('#quiz-explanation').textContent = item.explanation;
 
@@ -530,7 +691,6 @@ function renderQuiz() {
       radio.type = 'radio';
       radio.name = 'quiz-option';
       radio.value = String(index);
-      radio.disabled = state.quizFinished;
       const text = document.createElement('span');
       text.textContent = option;
       radio.addEventListener('change', () => gradeQuiz(index));
@@ -541,7 +701,7 @@ function renderQuiz() {
 }
 
 function gradeQuiz(index) {
-  if (state.answered || state.quizFinished) return;
+  if (state.answered || state.quizCompleted) return;
   state.answered = true;
   const item = state.pack.quiz[state.activeQuiz];
   const labels = [...$('#quiz-options').querySelectorAll('.option')];
@@ -586,9 +746,13 @@ async function submitPack(event) {
   $('#submit').disabled = true;
   setStatus('');
 
+  const requestedCount = Number($('#question-count-select')?.value || (state.sessionMode === 'shared' ? 35 : 10));
+
   const data = new FormData();
   data.set('mode', state.mode);
   data.set('studyDepth', state.studyDepth);
+  data.set('sessionMode', state.sessionMode);
+  data.set('questionCount', String(requestedCount));
   data.set('course', courseOrTopic);
   const context = $('#topic-context')?.value?.trim();
   if (context) data.set('topicContext', context);
@@ -665,6 +829,9 @@ $('#depth-cram-btn')?.addEventListener('click', () => setStudyDepth('cram'));
 $('#depth-indepth-btn')?.addEventListener('click', () => setStudyDepth('indepth'));
 $('#mode-topic-btn')?.addEventListener('click', () => setMode('topic'));
 $('#mode-notes-btn')?.addEventListener('click', () => setMode('notes'));
+$('#session-solo-btn')?.addEventListener('click', () => setSessionMode('solo'));
+$('#session-shared-btn')?.addEventListener('click', () => setSessionMode('shared'));
+
 ['#course', '#exam-date', '#exam-type'].forEach(selector => $(selector)?.addEventListener('input', updateHeader));
 $('#choose-files')?.addEventListener('click', () => fileInput.click());
 $('#snap-notes')?.addEventListener('click', () => cameraInput.click());
@@ -709,21 +876,82 @@ document.querySelectorAll('.tab').forEach(button => button.addEventListener('cli
 $('#flashcard')?.addEventListener('click', () => $('#flashcard').classList.toggle('flipped'));
 $('#review-card')?.addEventListener('click', advanceCard);
 $('#got-card')?.addEventListener('click', advanceCard);
+
 $('#next-question')?.addEventListener('click', () => {
-  state.activeQuiz = (state.activeQuiz + 1) % state.pack.quiz.length;
-  renderQuiz();
+  if (!state.pack?.quiz?.length) return;
+  if (state.quizCompleted) {
+    startFreshQuiz(state.timerSeconds);
+    return;
+  }
+  if (state.activeQuiz < state.pack.quiz.length - 1) {
+    state.activeQuiz += 1;
+    renderQuiz();
+  } else {
+    finishQuiz('Quiz completed!');
+  }
 });
+
 $('#toggle-explanation')?.addEventListener('click', () => {
   const explanation = $('#quiz-explanation');
   explanation.hidden = !explanation.hidden;
   $('#toggle-explanation').textContent = explanation.hidden ? 'Show explanation' : 'Hide explanation';
 });
+
 $('#save-local')?.addEventListener('click', () => {
   if (!state.pack) return;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state.pack));
   $('#save-status').textContent = 'Saved on this device.';
 });
+
+$('#share-pack-btn')?.addEventListener('click', async () => {
+  const btn = $('#share-pack-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const msg = await shareCurrentPack();
+    $('#save-status').textContent = msg;
+  } catch (err) {
+    $('#save-status').textContent = err.message || 'Could not create share code.';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+$('#join-room-btn')?.addEventListener('click', async () => {
+  const statusBox = $('#join-room-status');
+  try {
+    if (statusBox) statusBox.textContent = 'Joining room...';
+    await joinSharedRoom($('#join-room-code')?.value, $('#participant-name')?.value);
+    if (statusBox) statusBox.textContent = `Joined room ${state.roomCode}.`;
+  } catch (err) {
+    if (statusBox) statusBox.textContent = err.message || 'Could not join room.';
+  }
+});
+
+$('#start-timed-quiz-btn')?.addEventListener('click', () => {
+  const raw = $('#timer-select')?.value;
+  startFreshQuiz(raw ? Number(raw) : null);
+});
+
+$('#timer-select')?.addEventListener('change', () => {
+  const raw = $('#timer-select')?.value;
+  startFreshQuiz(raw ? Number(raw) : null);
+});
+
+$('#submit-score-btn')?.addEventListener('click', async () => {
+  try {
+    await submitQuizScore();
+    setScoreStatus(`Score posted to room ${state.roomCode}!`);
+  } catch (err) {
+    setScoreStatus(err.message || 'Could not post score.');
+  }
+});
+
+$('#refresh-leaderboard-btn')?.addEventListener('click', async () => {
+  await refreshLeaderboard();
+});
+
 $('#print-pack')?.addEventListener('click', () => window.print());
+
 $('#new-pack')?.addEventListener('click', () => {
   stopQuizTimer();
   $('#workspace').hidden = true;
@@ -738,5 +966,11 @@ $('#new-pack')?.addEventListener('click', () => {
 
 setStudyDepth('cram');
 setMode('topic');
+setSessionMode('solo');
 updateHeader();
 restoreSavedPack();
+
+const urlRoom = new URLSearchParams(window.location.search).get('room');
+if (urlRoom && $('#join-room-code')) {
+  $('#join-room-code').value = urlRoom.toUpperCase();
+}
