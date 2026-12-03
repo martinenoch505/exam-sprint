@@ -7,14 +7,24 @@ const state = {
   activeCard: 0,
   activeQuiz: 0,
   score: 0,
-  answered: false
+  answered: false,
+  roomCode: null,
+  participantName: '',
+  timerSeconds: null, // null = untimed; or e.g. 120, 300, 600
+  timeRemaining: null,
+  quizStartedAt: null,
+  quizFinished: false,
+  scores: []
 };
+
+let timerIntervalId = null;
 
 const form = $('#pack-form');
 const fileInput = $('#files');
 const cameraInput = $('#camera');
 const status = $('#status');
 const STORAGE_KEY = 'exam-sprint-study-pack';
+const NAME_STORAGE_KEY = 'exam-sprint-participant-name';
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
 const MAX_FILES = 30;
 const ALLOWED_MIME_TYPES = new Set([
@@ -27,7 +37,7 @@ const ALLOWED_MIME_TYPES = new Set([
 const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.pdf', '.txt']);
 
 function setStatus(message) {
-  status.textContent = message;
+  if (status) status.textContent = message;
 }
 
 function isPermittedFile(file) {
@@ -40,16 +50,20 @@ function isPermittedFile(file) {
 }
 
 function updateHeader() {
-  const course = $('#course').value.trim();
-  const date = $('#exam-date').value;
-  const type = $('#exam-type').value;
+  const course = $('#course')?.value?.trim() || '';
+  const date = $('#exam-date')?.value || '';
+  const type = $('#exam-type')?.value || '';
   const depthLabel = state.studyDepth === 'indepth' ? 'In-Depth Study' : 'Fast Cram';
 
-  $('#header-course').textContent = course || (state.pack ? state.pack.title : 'Your study space');
-  $('#badge-date').textContent = date
-    ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${date}T12:00:00`))
-    : 'Set your exam date';
-  $('#badge-type').textContent = type;
+  if ($('#header-course')) {
+    $('#header-course').textContent = course || (state.pack ? state.pack.title : 'Your study space');
+  }
+  if ($('#badge-date')) {
+    $('#badge-date').textContent = date
+      ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${date}T12:00:00`))
+      : 'Set your exam date';
+  }
+  if ($('#badge-type')) $('#badge-type').textContent = type;
   const depthBadge = $('#badge-depth');
   if (depthBadge) depthBadge.textContent = depthLabel;
 }
@@ -59,7 +73,7 @@ function setStudyDepth(depth) {
   const isIndepth = state.studyDepth === 'indepth';
 
   const cramBtn = $('#depth-cram-btn');
-  const indepthBtn = $('#depth-indepth-btn');
+  const indepthBtn = $('#depth-indep-btn');
 
   if (cramBtn) {
     cramBtn.classList.toggle('active', !isIndepth);
@@ -127,7 +141,7 @@ function makeChip(file, index) {
 }
 
 function renderFiles() {
-  $('#file-chips').replaceChildren(...state.files.map(makeChip));
+  if ($('#file-chips')) $('#file-chips').replaceChildren(...state.files.map(makeChip));
 }
 
 function addFiles(files) {
@@ -233,43 +247,197 @@ function switchTab(tab) {
   document.querySelectorAll('.panel').forEach(panel => panel.classList.toggle('active', panel.dataset.panel === tab));
 }
 
+function stopQuizTimer() {
+  if (timerIntervalId) {
+    clearInterval(timerIntervalId);
+    timerIntervalId = null;
+  }
+}
+
+function formatClock(seconds) {
+  const safe = Math.max(0, Number(seconds) || 0);
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+function renderTimerDisplay() {
+  const el = $('#quiz-timer');
+  if (!el) return;
+  if (!state.timerSeconds || state.timeRemaining === null) {
+    el.textContent = 'Untimed';
+    return;
+  }
+  el.textContent = formatClock(state.timeRemaining);
+}
+
+function startQuizSession(seconds = null) {
+  stopQuizTimer();
+  state.activeQuiz = 0;
+  state.score = 0;
+  state.answered = false;
+  state.quizFinished = false;
+  state.quizStartedAt = Date.now();
+  state.timerSeconds = seconds && seconds > 0 ? Number(seconds) : null;
+  state.timeRemaining = state.timerSeconds;
+  renderTimerDisplay();
+  renderQuiz();
+
+  if (state.timerSeconds) {
+    timerIntervalId = setInterval(() => {
+      state.timeRemaining -= 1;
+      renderTimerDisplay();
+      if (state.timeRemaining <= 0) {
+        stopQuizTimer();
+        state.quizFinished = true;
+        if ($('#quiz-feedback')) {
+          $('#quiz-feedback').textContent = 'Time is up! Submit your name and score to the leaderboard.';
+        }
+        $('#quiz-options')?.querySelectorAll('input').forEach(input => { input.disabled = true; });
+      }
+    }, 1000);
+  }
+}
+
+function renderLeaderboard() {
+  const list = $('#leaderboard-list');
+  if (!list) return;
+  if (!state.scores.length) {
+    list.replaceChildren();
+    return;
+  }
+  list.replaceChildren(
+    ...state.scores.map((row, idx) => {
+      const li = document.createElement('li');
+      const timeText = row.elapsed_seconds != null ? ` · ${formatClock(row.elapsed_seconds)}` : '';
+      li.textContent = `#${idx + 1} ${row.participant_name} — ${row.score}/${row.total_questions}${timeText}`;
+      return li;
+    })
+  );
+}
+
+async function shareCurrentPack() {
+  if (!state.pack) return;
+  const res = await fetch('/api/shared-packs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pack: state.pack })
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Could not share study pack.');
+  state.roomCode = data.code;
+  if ($('#room-code-display')) $('#room-code-display').textContent = data.code;
+  return data.code;
+}
+
+async function joinSharedRoom(codeInput, nameInput) {
+  const code = String(codeInput || '').trim().toUpperCase();
+  const name = String(nameInput || '').trim();
+  if (!code) throw new Error('Enter a room code.');
+  if (!name) throw new Error('Enter your name so the group knows who played.');
+
+  const res = await fetch(`/api/shared-packs/${encodeURIComponent(code)}`);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Could not join shared room.');
+
+  state.roomCode = data.code;
+  state.participantName = name;
+  state.scores = Array.isArray(data.scores) ? data.scores : [];
+  try { localStorage.setItem(NAME_STORAGE_KEY, name); } catch (_) {}
+
+  if ($('#room-code-display')) $('#room-code-display').textContent = data.code;
+  renderLeaderboard();
+  showPack(data.pack, { silent: false });
+}
+
+async function submitQuizScore() {
+  if (!state.pack || !state.roomCode) {
+    throw new Error('Share or join a room code first to post to the group leaderboard.');
+  }
+  const name = ($('#participant-name')?.value || state.participantName || '').trim();
+  if (!name) {
+    throw new Error('Enter your name before submitting your score.');
+  }
+  state.participantName = name;
+  try { localStorage.setItem(NAME_STORAGE_KEY, name); } catch (_) {}
+
+  const totalQuestions = (state.pack.quiz || []).length;
+  const elapsedSeconds = state.quizStartedAt ? Math.max(0, Math.round((Date.now() - state.quizStartedAt) / 1000)) : null;
+
+  const res = await fetch(`/api/shared-packs/${encodeURIComponent(state.roomCode)}/scores`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      participantName: name,
+      score: state.score,
+      totalQuestions,
+      timerSeconds: state.timerSeconds,
+      elapsedSeconds
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Could not submit score.');
+
+  await refreshLeaderboard();
+  return data.entry;
+}
+
+async function refreshLeaderboard() {
+  if (!state.roomCode) return;
+  const res = await fetch(`/api/shared-packs/${encodeURIComponent(state.roomCode)}`);
+  if (!res.ok) return;
+  const data = await res.json();
+  state.scores = Array.isArray(data.scores) ? data.scores : [];
+  renderLeaderboard();
+}
+
 function showPack(pack, options = {}) {
+  stopQuizTimer();
   state.pack = pack;
   state.activeCard = 0;
   state.activeQuiz = 0;
   state.score = 0;
   state.answered = false;
+  state.timerSeconds = null;
+  state.timeRemaining = null;
+  state.quizStartedAt = Date.now();
+  state.quizFinished = false;
 
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(pack));
   } catch (_) {}
 
-  $('#workspace-course').textContent = pack.title;
-  $('#course-summary').textContent = pack.summary;
-  $('#source-note').textContent = options.restored
-    ? 'Restored from local storage. Ready for calm offline review.'
-    : 'Structured for clear reading and steady recall.';
+  if ($('#workspace-course')) $('#workspace-course').textContent = pack.title;
+  if ($('#course-summary')) $('#course-summary').textContent = pack.summary;
+  if ($('#source-note')) {
+    $('#source-note').textContent = options.restored
+      ? 'Restored from local storage. Ready for calm offline review.'
+      : 'Structured for clear reading and steady recall.';
+  }
 
   const terms = $('#key-terms');
-  terms.replaceChildren(
-    ...(pack.keyTerms || []).map(item => {
-      const term = document.createElement('dt');
-      const definition = document.createElement('dd');
-      term.textContent = item.term;
-      definition.textContent = item.definition;
-      return [term, definition];
-    }).flat()
-  );
+  if (terms) {
+    terms.replaceChildren(
+      ...(pack.keyTerms || []).map(item => {
+        const term = document.createElement('dt');
+        const definition = document.createElement('dd');
+        term.textContent = item.term;
+        definition.textContent = item.definition;
+        return [term, definition];
+      }).flat()
+    );
+  }
 
   renderSubheadingSections(pack.sections);
   renderEndNotes(pack.endNotes);
+  renderTimerDisplay();
 
-  $('#workspace').hidden = false;
-  $('#setup-card').hidden = true;
+  if ($('#workspace')) $('#workspace').hidden = false;
+  if ($('#setup-card')) $('#setup-card').hidden = true;
   renderFlashcard();
   renderQuiz();
   switchTab('summary');
-  if (!options.silent) $('#workspace').scrollIntoView({ behavior: 'smooth' });
+  if (!options.silent && $('#workspace')) $('#workspace').scrollIntoView({ behavior: 'smooth' });
 }
 
 function hasSavedPack() {
@@ -285,6 +453,11 @@ function hasSavedPack() {
 
 function restoreSavedPack() {
   try {
+    const savedName = localStorage.getItem(NAME_STORAGE_KEY);
+    if (savedName) {
+      state.participantName = savedName;
+      if ($('#participant-name')) $('#participant-name').value = savedName;
+    }
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return false;
     const pack = JSON.parse(raw);
@@ -339,7 +512,7 @@ function renderQuiz() {
   }
   const item = quiz[state.activeQuiz];
   state.answered = false;
-  $('#next-question').disabled = false;
+  $('#next-question').disabled = state.quizFinished;
   $('#quiz-count').textContent = `Question ${state.activeQuiz + 1} of ${quiz.length}`;
   $('#quiz-score').textContent = `${state.score} correct`;
   $('#quiz-question').textContent = item.question;
@@ -357,6 +530,7 @@ function renderQuiz() {
       radio.type = 'radio';
       radio.name = 'quiz-option';
       radio.value = String(index);
+      radio.disabled = state.quizFinished;
       const text = document.createElement('span');
       text.textContent = option;
       radio.addEventListener('change', () => gradeQuiz(index));
@@ -367,7 +541,7 @@ function renderQuiz() {
 }
 
 function gradeQuiz(index) {
-  if (state.answered) return;
+  if (state.answered || state.quizFinished) return;
   state.answered = true;
   const item = state.pack.quiz[state.activeQuiz];
   const labels = [...$('#quiz-options').querySelectorAll('.option')];
@@ -491,64 +665,67 @@ $('#depth-cram-btn')?.addEventListener('click', () => setStudyDepth('cram'));
 $('#depth-indepth-btn')?.addEventListener('click', () => setStudyDepth('indepth'));
 $('#mode-topic-btn')?.addEventListener('click', () => setMode('topic'));
 $('#mode-notes-btn')?.addEventListener('click', () => setMode('notes'));
-['#course', '#exam-date', '#exam-type'].forEach(selector => $(selector).addEventListener('input', updateHeader));
-$('#choose-files').addEventListener('click', () => fileInput.click());
-$('#snap-notes').addEventListener('click', () => cameraInput.click());
-fileInput.addEventListener('change', () => {
+['#course', '#exam-date', '#exam-type'].forEach(selector => $(selector)?.addEventListener('input', updateHeader));
+$('#choose-files')?.addEventListener('click', () => fileInput.click());
+$('#snap-notes')?.addEventListener('click', () => cameraInput.click());
+fileInput?.addEventListener('change', () => {
   addFiles(fileInput.files);
   fileInput.value = '';
 });
-cameraInput.addEventListener('change', () => {
+cameraInput?.addEventListener('change', () => {
   addFiles(cameraInput.files);
   cameraInput.value = '';
 });
 
 const dropzone = $('#dropzone');
-['dragenter', 'dragover'].forEach(type =>
-  dropzone.addEventListener(type, event => {
-    event.preventDefault();
-    dropzone.classList.add('dragging');
-  })
-);
-['dragleave', 'drop'].forEach(type =>
-  dropzone.addEventListener(type, event => {
-    event.preventDefault();
-    dropzone.classList.remove('dragging');
-  })
-);
-dropzone.addEventListener('drop', event => addFiles(event.dataTransfer.files));
-dropzone.addEventListener('click', event => {
-  if (event.target.closest('button')) return;
-  fileInput.click();
-});
-dropzone.addEventListener('keydown', event => {
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault();
+if (dropzone) {
+  ['dragenter', 'dragover'].forEach(type =>
+    dropzone.addEventListener(type, event => {
+      event.preventDefault();
+      dropzone.classList.add('dragging');
+    })
+  );
+  ['dragleave', 'drop'].forEach(type =>
+    dropzone.addEventListener(type, event => {
+      event.preventDefault();
+      dropzone.classList.remove('dragging');
+    })
+  );
+  dropzone.addEventListener('drop', event => addFiles(event.dataTransfer.files));
+  dropzone.addEventListener('click', event => {
+    if (event.target.closest('button')) return;
     fileInput.click();
-  }
-});
+  });
+  dropzone.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      fileInput.click();
+    }
+  });
+}
 
-form.addEventListener('submit', submitPack);
+form?.addEventListener('submit', submitPack);
 document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => switchTab(button.dataset.tab)));
-$('#flashcard').addEventListener('click', () => $('#flashcard').classList.toggle('flipped'));
-$('#review-card').addEventListener('click', advanceCard);
-$('#got-card').addEventListener('click', advanceCard);
-$('#next-question').addEventListener('click', () => {
+$('#flashcard')?.addEventListener('click', () => $('#flashcard').classList.toggle('flipped'));
+$('#review-card')?.addEventListener('click', advanceCard);
+$('#got-card')?.addEventListener('click', advanceCard);
+$('#next-question')?.addEventListener('click', () => {
   state.activeQuiz = (state.activeQuiz + 1) % state.pack.quiz.length;
   renderQuiz();
 });
-$('#toggle-explanation').addEventListener('click', () => {
+$('#toggle-explanation')?.addEventListener('click', () => {
   const explanation = $('#quiz-explanation');
   explanation.hidden = !explanation.hidden;
   $('#toggle-explanation').textContent = explanation.hidden ? 'Show explanation' : 'Hide explanation';
 });
-$('#save-local').addEventListener('click', () => {
+$('#save-local')?.addEventListener('click', () => {
   if (!state.pack) return;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state.pack));
   $('#save-status').textContent = 'Saved on this device.';
 });
-$('#print-pack').addEventListener('click', () => window.print());
-$('#new-pack').addEventListener('click', () => {
+$('#print-pack')?.addEventListener('click', () => window.print());
+$('#new-pack')?.addEventListener('click', () => {
+  stopQuizTimer();
   $('#workspace').hidden = true;
   $('#setup-card').hidden = false;
   state.files = [];
