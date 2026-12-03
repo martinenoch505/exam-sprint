@@ -130,13 +130,13 @@
                     </label>
                 </div>
 
-                <input id="files" name="files" type="file" multiple hidden accept=".pdf,.jpg,.jpeg,.png,.webp,.txt,application/pdf,image/jpeg,image/png,image/webp,text/plain">
+                <input id="files" name="files" type="file" multiple hidden accept=".pdf,.jpg,.jpeg,.png,.webp,.txt,.md,.csv,.rtf,application/pdf,image/jpeg,image/png,image/webp,text/plain,text/markdown,text/csv">
                 <input id="camera" type="file" hidden accept="image/jpeg,image/png,image/webp" capture="environment">
 
                 <div class="dropzone notes-only" id="dropzone" tabindex="0" role="button" aria-label="Choose note files">
                     <div class="dropzone-icon">↑</div>
                     <strong>Drop notes here</strong>
-                    <span>All PDFs, images (JPG, PNG, WEBP), or text files · up to 30 files · 25 MB each</span>
+                    <span>PDFs, images (JPG, PNG, WEBP), or text/doc files (TXT, MD, CSV, RTF) · up to 30 files · 25 MB each</span>
                     <div class="upload-actions">
                         <button class="button button-secondary" type="button" id="choose-files">Choose files</button>
                         <button class="button button-secondary" type="button" id="snap-notes">⌁ Snap Notes</button>
@@ -287,6 +287,7 @@
                     <p class="explanation" id="quiz-explanation" hidden></p>
                 </article>
                 <div class="quiz-footer-actions">
+                    <button class="button button-secondary" id="prev-question" type="button">← Previous</button>
                     <button class="button button-primary" id="next-question" type="button">Next question →</button>
                     <button class="button button-secondary" id="submit-score-btn" type="button">Post score to room</button>
                 </div>
