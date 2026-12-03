@@ -12,6 +12,7 @@ const state = {
   answered: false,
   quizCompleted: false,
   scoreSubmitted: false,
+  quizAnswers: {},
   roomCode: null,
   participantName: '',
   timerSeconds: 300, // default 5 mins when timed, or null for untimed
@@ -35,9 +36,22 @@ const ALLOWED_MIME_TYPES = new Set([
   'image/png',
   'image/webp',
   'application/pdf',
-  'text/plain'
+  'text/plain',
+  'text/markdown',
+  'text/csv',
+  'application/rtf'
 ]);
-const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.pdf', '.txt']);
+const ALLOWED_EXTENSIONS = new Set([
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.pdf',
+  '.txt',
+  '.md',
+  '.csv',
+  '.rtf'
+]);
 
 function setStatus(message) {
   if (statusEl) statusEl.textContent = message;
@@ -53,8 +67,8 @@ function isPermittedFile(file) {
   if (file.size > MAX_FILE_SIZE) return false;
   const ext = file.name.includes('.') ? `.${file.name.split('.').pop().toLowerCase()}` : '';
   const mime = (file.type || '').toLowerCase();
-  if (ext === '.pdf' || mime.includes('pdf')) return true;
-  return ALLOWED_MIME_TYPES.has(mime) || ALLOWED_EXTENSIONS.has(ext);
+  if (ALLOWED_EXTENSIONS.has(ext)) return true;
+  return ALLOWED_MIME_TYPES.has(mime) || mime.includes('pdf');
 }
 
 function updateHeader() {
@@ -139,7 +153,6 @@ function setSessionMode(mode) {
 
   const countSelect = $('#question-count-select');
   if (countSelect) {
-    // Default to 35 questions when switching to shared room if user hasn't picked a higher custom value
     if (isShared && Number(countSelect.value) < 30) {
       countSelect.value = '35';
     } else if (!isShared && Number(countSelect.value) >= 30) {
@@ -186,8 +199,8 @@ function addFiles(files) {
     const oversized = incoming.some(f => f && f.size > MAX_FILE_SIZE);
     setStatus(
       oversized
-        ? 'One or more files exceeded 25 MB. Supported formats: PDF, JPG, PNG, WEBP, or TXT (up to 25 MB each).'
-        : 'Some files were skipped. Supported formats: PDF, JPG, PNG, WEBP, or TXT (up to 25 MB each).'
+        ? 'One or more files exceeded 25 MB. Supported formats: PDF, JPG, PNG, WEBP, TXT, MD, CSV, or RTF (up to 25 MB each).'
+        : 'Some files were skipped. Supported formats: PDF, JPG, PNG, WEBP, TXT, MD, CSV, or RTF (up to 25 MB each).'
     );
   } else if (incoming.length > remaining) {
     setStatus(`Added ${toAdd.length} file(s). Maximum is ${MAX_FILES} files.`);
@@ -345,6 +358,7 @@ function startFreshQuiz(seconds = null) {
   state.answered = false;
   state.quizCompleted = false;
   state.scoreSubmitted = false;
+  state.quizAnswers = {};
   state.quizStartedAt = Date.now();
 
   const chosenSeconds = seconds !== null ? Number(seconds) : Number($('#timer-select')?.value || 0);
@@ -374,6 +388,9 @@ async function finishQuiz(reasonMessage = 'Quiz completed!') {
   $('#quiz-options').replaceChildren();
   $('#toggle-explanation').hidden = true;
   $('#quiz-explanation').hidden = true;
+
+  const prevBtn = $('#prev-question');
+  if (prevBtn) prevBtn.disabled = true;
 
   const nextBtn = $('#next-question');
   if (nextBtn) {
@@ -545,6 +562,7 @@ function showPack(pack, options = {}) {
   state.answered = false;
   state.quizCompleted = false;
   state.scoreSubmitted = false;
+  state.quizAnswers = {};
   state.timerSeconds = null;
   state.timeRemaining = null;
   state.quizStartedAt = Date.now();
@@ -655,6 +673,7 @@ function renderQuiz() {
     $('#toggle-explanation').hidden = true;
     $('#quiz-explanation').hidden = true;
     $('#next-question').disabled = true;
+    if ($('#prev-question')) $('#prev-question').disabled = true;
     return;
   }
 
@@ -666,6 +685,9 @@ function renderQuiz() {
   const item = quiz[state.activeQuiz];
   const isLast = state.activeQuiz === quiz.length - 1;
   state.answered = false;
+
+  const prevBtn = $('#prev-question');
+  if (prevBtn) prevBtn.disabled = state.activeQuiz === 0;
 
   const nextBtn = $('#next-question');
   if (nextBtn) {
@@ -698,11 +720,29 @@ function renderQuiz() {
       return label;
     })
   );
+
+  const savedChoice = state.quizAnswers[state.activeQuiz];
+  if (savedChoice !== undefined) {
+    state.answered = true;
+    const labels = [...options.querySelectorAll('.option')];
+    labels.forEach((label, optionIndex) => {
+      const radio = label.querySelector('input');
+      radio.disabled = true;
+      if (optionIndex === savedChoice) radio.checked = true;
+      if (optionIndex === item.correctIndex) label.classList.add('correct');
+      if (optionIndex === savedChoice && savedChoice !== item.correctIndex) label.classList.add('incorrect');
+    });
+    $('#quiz-feedback').textContent = savedChoice === item.correctIndex
+      ? 'Correct — steady progress.'
+      : 'Not quite. Read the note below and continue.';
+    $('#toggle-explanation').hidden = false;
+  }
 }
 
 function gradeQuiz(index) {
   if (state.answered || state.quizCompleted) return;
   state.answered = true;
+  state.quizAnswers[state.activeQuiz] = index;
   const item = state.pack.quiz[state.activeQuiz];
   const labels = [...$('#quiz-options').querySelectorAll('.option')];
   labels.forEach((label, optionIndex) => {
@@ -877,6 +917,14 @@ $('#flashcard')?.addEventListener('click', () => $('#flashcard').classList.toggl
 $('#review-card')?.addEventListener('click', advanceCard);
 $('#got-card')?.addEventListener('click', advanceCard);
 
+$('#prev-question')?.addEventListener('click', () => {
+  if (!state.pack?.quiz?.length || state.quizCompleted) return;
+  if (state.activeQuiz > 0) {
+    state.activeQuiz -= 1;
+    renderQuiz();
+  }
+});
+
 $('#next-question')?.addEventListener('click', () => {
   if (!state.pack?.quiz?.length) return;
   if (state.quizCompleted) {
@@ -969,8 +1017,3 @@ setMode('topic');
 setSessionMode('solo');
 updateHeader();
 restoreSavedPack();
-
-const urlRoom = new URLSearchParams(window.location.search).get('room');
-if (urlRoom && $('#join-room-code')) {
-  $('#join-room-code').value = urlRoom.toUpperCase();
-}
