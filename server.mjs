@@ -2,11 +2,14 @@ import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 import multer from "multer";
+import pg from "pg";
+import crypto from "node:crypto";
 import { GoogleGenAI } from "@google/genai";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { studyPackSchema, SYSTEM_INSTRUCTION, buildUserPrompt } from "./prompts.mjs";
 
+const { Pool } = pg;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const envResult = dotenv.config({ path: path.join(here, ".env") });
 if (envResult.error && envResult.error.code !== "ENOENT") console.warn("Could not load .env:", envResult.error.message);
@@ -24,8 +27,58 @@ const allowedOrigins = process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split("
 if (process.env.TRUST_PROXY === "1") app.set("trust proxy", 1);
 
 app.use(cors({ origin: allowedOrigins }));
-app.use(express.json({ limit: "100kb" }));
+app.use(express.json({ limit: "250kb" }));
 app.use(express.static(path.join(here, "public")));
+
+const pool = process.env.DATABASE_URL
+  ? new Pool({
+      connectionString: process.env.DATABASE_URL,
+      ssl: { rejectUnauthorized: false }
+    })
+  : null;
+
+async function initDb() {
+  if (!pool) {
+    console.warn("DATABASE_URL not set; shared rooms and scores will not persist across restarts.");
+    return;
+  }
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS shared_packs (
+      code TEXT PRIMARY KEY,
+      pack_json JSONB NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS quiz_scores (
+      id BIGSERIAL PRIMARY KEY,
+      pack_code TEXT NOT NULL REFERENCES shared_packs(code) ON DELETE CASCADE,
+      participant_name TEXT NOT NULL,
+      score INTEGER NOT NULL,
+      total_questions INTEGER NOT NULL,
+      timer_seconds INTEGER,
+      elapsed_seconds INTEGER,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_quiz_scores_code ON quiz_scores(pack_code);
+  `);
+}
+
+function requireDb(req, res, next) {
+  if (!pool) {
+    return res.status(503).json({ error: "Database is not configured yet. Add DATABASE_URL in Render Environment." });
+  }
+  return next();
+}
+
+function generateRoomCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let part1 = "";
+  let part2 = "";
+  for (let i = 0; i < 3; i++) part1 += chars[crypto.randomInt(chars.length)];
+  for (let i = 0; i < 3; i++) part2 += chars[crypto.randomInt(chars.length)];
+  return `${part1}-${part2}`;
+}
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -229,10 +282,105 @@ app.post("/api/study-pack", rateLimitStudyPack, upload.array("files", maxFiles),
   } catch (error) {
     next(error);
   } finally {
-    // Multer memory storage creates no disk files. Clear buffer references immediately after the response path finishes.
     for (const file of files) file.buffer = Buffer.alloc(0);
   }
 });
+
+// Share a study pack and get a short room code
+app.post("/api/shared-packs", requireDb, async (req, res, next) => {
+  try {
+    const pack = validateStudyPack(req.body?.pack);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = generateRoomCode();
+      try {
+        await pool.query(
+          "INSERT INTO shared_packs (code, pack_json) VALUES ($1, $2::jsonb)",
+          [code, JSON.stringify(pack)]
+        );
+        return res.status(201).json({ code });
+      } catch (err) {
+        if (err?.code === "23505") continue;
+        throw err;
+      }
+    }
+    throw apiError(500, "Could not generate a unique room code. Try again.");
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Fetch a shared study pack and its leaderboard
+app.get("/api/shared-packs/:code", requireDb, async (req, res, next) => {
+  try {
+    const code = String(req.params.code || "").trim().toUpperCase();
+    if (!/^[A-Z0-9]{3}-[A-Z0-9]{3}$/.test(code)) {
+      throw apiError(400, "Invalid room code format (e.g. ABC-123).");
+    }
+    const packResult = await pool.query("SELECT code, pack_json, created_at FROM shared_packs WHERE code = $1", [code]);
+    if (!packResult.rows.length) {
+      throw apiError(404, "Shared room not found.");
+    }
+    const scoresResult = await pool.query(
+      `SELECT id, participant_name, score, total_questions, timer_seconds, elapsed_seconds, created_at
+       FROM quiz_scores
+       WHERE pack_code = $1
+       ORDER BY score DESC, elapsed_seconds ASC NULLS LAST, created_at ASC`,
+      [code]
+    );
+    res.json({
+      code: packResult.rows[0].code,
+      pack: packResult.rows[0].pack_json,
+      scores: scoresResult.rows
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Submit a quiz score under a participant display name
+app.post("/api/shared-packs/:code/scores", requireDb, async (req, res, next) => {
+  try {
+    const code = String(req.params.code || "").trim().toUpperCase();
+    if (!/^[A-Z0-9]{3}-[A-Z0-9]{3}$/.test(code)) {
+      throw apiError(400, "Invalid room code format.");
+    }
+    const exists = await pool.query("SELECT 1 FROM shared_packs WHERE code = $1", [code]);
+    if (!exists.rows.length) {
+      throw apiError(404, "Shared room not found.");
+    }
+
+    const participantName = typeof req.body?.participantName === "string" ? req.body.participantName.trim().slice(0, 40) : "";
+    if (!participantName) {
+      throw apiError(400, "Enter your name before submitting your score.");
+    }
+
+    const score = Number(req.body?.score);
+    const totalQuestions = Number(req.body?.totalQuestions);
+    if (!Number.isInteger(score) || !Number.isInteger(totalQuestions) || totalQuestions <= 0 || score < 0 || score > totalQuestions) {
+      throw apiError(400, "Invalid score values.");
+    }
+
+    const timerSeconds = req.body?.timerSeconds == null ? null : Number(req.body.timerSeconds);
+    const elapsedSeconds = req.body?.elapsedSeconds == null ? null : Number(req.body.elapsedSeconds);
+    const validTimer = timerSeconds === null || (Number.isInteger(timerSeconds) && timerSeconds > 0 && timerSeconds <= 7200);
+    const validElapsed = elapsedSeconds === null || (Number.isInteger(elapsedSeconds) && elapsedSeconds >= 0 && elapsedSeconds <= 7200);
+    if (!validTimer || !validElapsed) {
+      throw apiError(400, "Invalid timer values.");
+    }
+
+    const inserted = await pool.query(
+      `INSERT INTO quiz_scores (pack_code, participant_name, score, total_questions, timer_seconds, elapsed_seconds)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id, participant_name, score, total_questions, timer_seconds, elapsed_seconds, created_at`,
+      [code, participantName, score, totalQuestions, timerSeconds, elapsedSeconds]
+    );
+
+    res.status(201).json({ entry: inserted.rows[0] });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.use((error, _req, res, _next) => {
   if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") return res.status(413).json({ error: "Each file must be 25 MB or smaller." });
   if (error instanceof multer.MulterError) return res.status(400).json({ error: "Upload limit reached. Add up to 30 supported files." });
@@ -240,4 +388,11 @@ app.use((error, _req, res, _next) => {
   console.error(error); return res.status(500).json({ error: "Something unexpected happened. Please try again." });
 });
 
-app.listen(port, () => console.log(`Exam Sprint is running at http://localhost:${port}`));
+initDb()
+  .then(() => {
+    app.listen(port, () => console.log(`Exam Sprint is running at http://localhost:${port}`));
+  })
+  .catch(err => {
+    console.error("Failed to initialize database:", err);
+    app.listen(port, () => console.log(`Exam Sprint is running (DB init pending) at http://localhost:${port}`));
+  });
