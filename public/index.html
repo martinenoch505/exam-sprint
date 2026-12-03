@@ -28,7 +28,7 @@
         <section class="hero">
             <span class="santa-cap" aria-hidden="true">
                 <img src="/santa-cap.png" alt="" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
-                <svg viewBox="0 0 140 100" width="100%" height="100%" fill="none" style="display:none" xmlns="http://www.w3.org/2000/svg">
+                <svg viewBox="0 0 140 100" width="100%" height="100%" fill="none" style="display:none" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)">
                     <defs>
                         <radialGradient id="velvetBody" cx="35%" cy="25%" r="75%">
                             <stop offset="0%" stop-color="#ff4b3e" />
@@ -89,10 +89,18 @@
                     <button type="button" class="mode-tab" id="mode-notes-btn" role="tab" aria-selected="false" data-mode="notes">Paste / Upload Notes</button>
                 </div>
 
+                <div class="session-mode-box">
+                    <span class="eyebrow">Quiz format</span>
+                    <div class="session-buttons" role="group" aria-label="Solo or shared room">
+                        <button type="button" class="button button-secondary active" id="session-solo-btn">Solo study</button>
+                        <button type="button" class="button button-secondary" id="session-shared-btn">Shared room (30–40 Qs)</button>
+                    </div>
+                </div>
+
                 <div class="field-grid">
                     <label id="course-label">
                         <span id="course-label-text">Topic to study</span>
-                        <input id="course" name="course" required maxlength="100" autocomplete="off" placeholder="e.g. Operating Systems or Report Writing">
+                        <input id="course" name="course" required maxlength="100" autocomplete="off" placeholder="e.g. Computer Science or Operating Systems">
                     </label>
                     <label id="topic-context-field" class="topic-only">
                         <span id="context-label-text">Optional context / focus</span>
@@ -108,6 +116,16 @@
                             <option>Essay / theory</option>
                             <option>Mixed exam</option>
                             <option>Multiple choice</option>
+                        </select>
+                    </label>
+                    <label>
+                        Quiz question count
+                        <select id="question-count-select" name="questionCount">
+                            <option value="10">10 questions (Solo)</option>
+                            <option value="20">20 questions</option>
+                            <option value="30">30 questions (Shared)</option>
+                            <option value="35" selected>35 questions (Shared)</option>
+                            <option value="40">40 questions (Shared)</option>
                         </select>
                     </label>
                 </div>
@@ -144,10 +162,10 @@
                 <p class="form-status" id="status" role="status"></p>
             </form>
 
-            <div class="join-room-box" id="join-room-box">
+            <div class="join-room-box" id="shared-room-controls">
                 <p class="eyebrow">Group study</p>
                 <h3>Join a shared room</h3>
-                <p>Enter your display name and a room code to open a shared pack and view the group leaderboard.</p>
+                <p>Enter your name and a room code to open a shared pack and compete on the group leaderboard.</p>
                 <div class="field-grid">
                     <label>
                         Your name
@@ -241,8 +259,8 @@
                         <p class="eyebrow">Practice quiz</p>
                         <h3 id="quiz-count">Question</h3>
                     </div>
-                    <div>
-                        <span id="quiz-timer">Untimed</span>
+                    <div class="quiz-status-right">
+                        <span class="quiz-timer-badge" id="quiz-timer">Untimed</span>
                         <span id="quiz-score">0 correct</span>
                     </div>
                 </div>
@@ -251,12 +269,13 @@
                         Timer
                         <select id="timer-select">
                             <option value="">Untimed</option>
-                            <option value="120">2 minutes</option>
-                            <option value="300">5 minutes</option>
+                            <option value="180">3 minutes</option>
+                            <option value="300" selected>5 minutes</option>
                             <option value="600">10 minutes</option>
+                            <option value="900">15 minutes</option>
                         </select>
                     </label>
-                    <button class="button button-secondary" type="button" id="start-timed-quiz-btn">Start quiz</button>
+                    <button class="button button-secondary" type="button" id="start-timed-quiz-btn">Restart / start timer</button>
                 </div>
                 <article class="quiz-card">
                     <p id="quiz-question"></p>
@@ -315,7 +334,7 @@
         if (!container || !heroBox) return;
 
         const colors = ["#ff2d20", "#ffd60a", "#30d158", "#38bdf8", "#ff5ec4", "#ff9f0a"];
-        const svgNS = "http://www.w3.org/2000/svg";
+        const svgNS = "[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)";
 
         function makeOvalBulb(x, y, angleDeg, color, idx) {
           const g = document.createElementNS(svgNS, "g");
