@@ -143,6 +143,24 @@
                 </button>
                 <p class="form-status" id="status" role="status"></p>
             </form>
+
+            <div class="join-room-box" id="join-room-box">
+                <p class="eyebrow">Group study</p>
+                <h3>Join a shared room</h3>
+                <p>Enter your display name and a room code to open a shared pack and view the group leaderboard.</p>
+                <div class="field-grid">
+                    <label>
+                        Your name
+                        <input id="participant-name" type="text" maxlength="40" autocomplete="off" placeholder="e.g. Enoch">
+                    </label>
+                    <label>
+                        Room code
+                        <input id="join-room-code" type="text" maxlength="10" autocomplete="off" placeholder="e.g. ABC-123">
+                    </label>
+                </div>
+                <button class="button button-secondary" type="button" id="join-room-btn">Join room</button>
+                <p class="form-status" id="join-room-status" role="status"></p>
+            </div>
         </section>
 
         <section class="loading" id="loading" hidden aria-live="polite">
@@ -168,7 +186,7 @@
                 <button class="tab active" type="button" data-tab="summary">Study Notes</button>
                 <button class="tab" type="button" data-tab="flashcards">Flashcards</button>
                 <button class="tab" type="button" data-tab="quiz">Practice quiz</button>
-                <button class="tab" type="button" data-tab="export">Save &amp; export</button>
+                <button class="tab" type="button" data-tab="export">Save &amp; share</button>
             </nav>
 
             <section class="panel active" data-panel="summary">
@@ -223,7 +241,22 @@
                         <p class="eyebrow">Practice quiz</p>
                         <h3 id="quiz-count">Question</h3>
                     </div>
-                    <span id="quiz-score">0 correct</span>
+                    <div>
+                        <span id="quiz-timer">Untimed</span>
+                        <span id="quiz-score">0 correct</span>
+                    </div>
+                </div>
+                <div class="quiz-controls">
+                    <label>
+                        Timer
+                        <select id="timer-select">
+                            <option value="">Untimed</option>
+                            <option value="120">2 minutes</option>
+                            <option value="300">5 minutes</option>
+                            <option value="600">10 minutes</option>
+                        </select>
+                    </label>
+                    <button class="button button-secondary" type="button" id="start-timed-quiz-btn">Start quiz</button>
                 </div>
                 <article class="quiz-card">
                     <p id="quiz-question"></p>
@@ -234,19 +267,37 @@
                     <button class="text-button" id="toggle-explanation" type="button" hidden>Show explanation</button>
                     <p class="explanation" id="quiz-explanation" hidden></p>
                 </article>
-                <button class="button button-primary" id="next-question" type="button">Next question →</button>
+                <div class="quiz-footer-actions">
+                    <button class="button button-primary" id="next-question" type="button">Next question →</button>
+                    <button class="button button-secondary" id="submit-score-btn" type="button">Post score to room</button>
+                </div>
+                <p class="form-status" id="score-status" role="status"></p>
             </section>
 
             <section class="panel" data-panel="export">
                 <div class="export-card">
                     <p class="eyebrow">Take it with you</p>
-                    <h3>Save this study pack</h3>
-                    <p>Your pack stays on this device when saved locally.</p>
+                    <h3>Save or share this study pack</h3>
+                    <p>Your pack stays on this device when saved locally, or share a room code with your study group.</p>
                     <div class="export-actions">
                         <button class="button button-primary" type="button" id="save-local">Save on this device</button>
+                        <button class="button button-secondary" type="button" id="share-pack-btn">Create share code</button>
                         <button class="button button-secondary" type="button" id="print-pack">Print summary</button>
                     </div>
-                    <p class="form-status" id="save-status" role="status"></p>
+                    <p class="form-status" id="save-status" role="status">
+                        Room code: <strong id="room-code-display">Not shared yet</strong>
+                    </p>
+                </div>
+
+                <div class="leaderboard-card" id="leaderboard-card">
+                    <div class="leaderboard-head">
+                        <div>
+                            <p class="eyebrow">Room standings</p>
+                            <h4>Leaderboard</h4>
+                        </div>
+                        <button class="button button-secondary" type="button" id="refresh-leaderboard-btn">Refresh</button>
+                    </div>
+                    <ol id="leaderboard-list"></ol>
                 </div>
             </section>
         </section>
@@ -310,7 +361,6 @@
           svg.setAttribute("width", String(w));
           svg.setAttribute("height", String(h));
 
-          // Cord around the outer perimeter
           const pad = 4;
           const cord = document.createElementNS(svgNS, "rect");
           cord.setAttribute("x", String(pad));
@@ -326,19 +376,15 @@
           let idx = 0;
           const step = 30;
 
-          // Top edge
           for (let x = 26; x <= w - 26; x += step) {
             svg.appendChild(makeOvalBulb(x, pad, 0, colors[idx % colors.length], idx++));
           }
-          // Bottom edge
           for (let x = 26; x <= w - 26; x += step) {
             svg.appendChild(makeOvalBulb(x, h - pad, 180, colors[idx % colors.length], idx++));
           }
-          // Left edge
           for (let y = 30; y <= h - 30; y += step) {
             svg.appendChild(makeOvalBulb(pad, y, 90, colors[idx % colors.length], idx++));
           }
-          // Right edge
           for (let y = 30; y <= h - 30; y += step) {
             svg.appendChild(makeOvalBulb(w - pad, y, -90, colors[idx % colors.length], idx++));
           }
