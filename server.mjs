@@ -380,4 +380,22 @@ app.post("/api/shared-packs/:code/scores", requireDb, async (req, res, next) => 
 
     res.status(201).json({ entry: inserted.rows[0] });
   } catch (error) {
-    next
+    next(error);
+  }
+});
+
+app.use((error, _req, res, _next) => {
+  if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") return res.status(413).json({ error: "Each file must be 25 MB or smaller." });
+  if (error instanceof multer.MulterError) return res.status(400).json({ error: "Upload limit reached. Add up to 30 supported files." });
+  if (error?.status) return res.status(error.status).json({ error: error.message });
+  console.error(error); return res.status(500).json({ error: "Something unexpected happened. Please try again." });
+});
+
+initDb()
+  .then(() => {
+    app.listen(port, () => console.log(`Exam Sprint is running at http://localhost:${port}`));
+  })
+  .catch(err => {
+    console.error("Failed to initialize database:", err);
+    app.listen(port, () => console.log(`Exam Sprint is running (DB init pending) at http://localhost:${port}`));
+  });
