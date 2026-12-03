@@ -21,7 +21,28 @@ const maxFileBytes = 25 * 1024 * 1024;
 const maxPastedNotesChars = 50000;
 const rateLimitWindowMs = Number(process.env.RATE_LIMIT_WINDOW_MS || 15 * 60 * 1000);
 const rateLimitMax = Number(process.env.RATE_LIMIT_MAX || 8);
-const allowedMimeTypes = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf", "text/plain"]);
+const allowedMimeTypes = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+  "text/plain",
+  "text/markdown",
+  "text/csv",
+  "application/rtf"
+]);
+const allowedExtensions = new Set([
+  ".jpg",
+  ".jpeg",
+  ".png",
+  ".webp",
+  ".pdf",
+  ".txt",
+  ".md",
+  ".csv",
+  ".rtf"
+]);
+const textExtensions = new Set([".txt", ".md", ".csv", ".rtf"]);
 const allowedOrigins = process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",").map(value => value.trim()).filter(Boolean) : true;
 
 if (process.env.TRUST_PROXY === "1") app.set("trust proxy", 1);
@@ -80,10 +101,22 @@ function generateRoomCode() {
   return `${part1}-${part2}`;
 }
 
+function getFileExtension(name) {
+  if (typeof name !== "string" || !name.includes(".")) return "";
+  return `.${name.split(".").pop().toLowerCase()}`;
+}
+
+function isAllowedUploadFile(file) {
+  if (!file) return false;
+  const ext = getFileExtension(file.originalname);
+  const mime = (file.mimetype || "").toLowerCase();
+  return allowedMimeTypes.has(mime) || allowedExtensions.has(ext) || mime.includes("pdf");
+}
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { files: maxFiles, fileSize: maxFileBytes },
-  fileFilter: (_req, file, callback) => callback(null, allowedMimeTypes.has(file.mimetype))
+  fileFilter: (_req, file, callback) => callback(null, isAllowedUploadFile(file))
 });
 
 const rateBuckets = new Map();
@@ -225,10 +258,15 @@ async function generateStudyPack(fields, files) {
   const parts = [{ text: buildUserPrompt({ ...fields, files, mode, sessionMode, questionCount }) }];
   if (mode === "notes") {
     for (const file of files) {
-      if (file.mimetype === "text/plain") {
+      const ext = getFileExtension(file.originalname);
+      const mime = (file.mimetype || "").toLowerCase();
+      if (mime.startsWith("text/") || textExtensions.has(ext)) {
         parts.push({ text: `\n\nFile: ${file.originalname}\n${file.buffer.toString("utf8")}` });
       } else {
-        parts.push({ inlineData: { data: file.buffer.toString("base64"), mimeType: file.mimetype === "application/pdf" ? "application/pdf" : file.mimetype } });
+        const inlineMime = ext === ".pdf" || mime.includes("pdf")
+          ? "application/pdf"
+          : (file.mimetype || "application/octet-stream");
+        parts.push({ inlineData: { data: file.buffer.toString("base64"), mimeType: inlineMime } });
       }
     }
   }
