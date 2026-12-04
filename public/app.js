@@ -36,6 +36,8 @@ const ALLOWED_MIME_TYPES = new Set([
   'image/png',
   'image/webp',
   'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'text/plain',
   'text/markdown',
   'text/csv',
@@ -47,19 +49,38 @@ const ALLOWED_EXTENSIONS = new Set([
   '.png',
   '.webp',
   '.pdf',
+  '.doc',
+  '.docx',
   '.txt',
   '.md',
   '.csv',
   '.rtf'
 ]);
 
-function setStatus(message) {
-  if (statusEl) statusEl.textContent = message;
+function setStatus(message, isError = false) {
+  if (!statusEl) return;
+  statusEl.textContent = message;
+  statusEl.classList.toggle('status-error', Boolean(message && isError));
 }
 
-function setScoreStatus(message) {
+function setScoreStatus(message, isError = false) {
   const el = $('#score-status');
-  if (el) el.textContent = message;
+  if (!el) return;
+  el.textContent = message;
+  el.classList.toggle('status-error', Boolean(message && isError));
+}
+
+function setJoinStatus(message, isError = false) {
+  const el = $('#join-room-status');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.toggle('status-error', Boolean(message && isError));
+}
+
+function clearAllWarnings() {
+  setStatus('', false);
+  setScoreStatus('', false);
+  setJoinStatus('', false);
 }
 
 function isPermittedFile(file) {
@@ -69,6 +90,47 @@ function isPermittedFile(file) {
   const mime = (file.type || '').toLowerCase();
   if (ALLOWED_EXTENSIONS.has(ext)) return true;
   return ALLOWED_MIME_TYPES.has(mime) || mime.includes('pdf');
+}
+
+function balanceQuizOptions(quizList) {
+  if (!Array.isArray(quizList)) return [];
+  let prevIndex = -1;
+  let streak = 0;
+
+  return quizList.map(q => {
+    if (!Array.isArray(q?.options) || q.options.length < 2) return q;
+    const entries = q.options.map((opt, idx) => ({
+      text: opt,
+      isCorrect: idx === q.correctIndex
+    }));
+
+    for (let i = entries.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [entries[i], entries[j]] = [entries[j], entries[i]];
+    }
+
+    let nextCorrect = entries.findIndex(e => e.isCorrect);
+    if (nextCorrect === prevIndex && streak >= 1) {
+      const altIdx = entries.findIndex((_, idx) => idx !== prevIndex);
+      if (altIdx >= 0 && nextCorrect >= 0) {
+        [entries[nextCorrect], entries[altIdx]] = [entries[altIdx], entries[nextCorrect]];
+        nextCorrect = altIdx;
+      }
+    }
+
+    if (nextCorrect === prevIndex) {
+      streak += 1;
+    } else {
+      prevIndex = nextCorrect;
+      streak = 0;
+    }
+
+    return {
+      ...q,
+      options: entries.map(e => e.text),
+      correctIndex: nextCorrect >= 0 ? nextCorrect : q.correctIndex
+    };
+  });
 }
 
 function updateHeader() {
@@ -176,7 +238,7 @@ function makeChip(file, index) {
   remove.addEventListener('click', () => {
     state.files.splice(index, 1);
     renderFiles();
-    setStatus(state.files.length ? `${state.files.length} file${state.files.length === 1 ? '' : 's'} ready.` : '');
+    setStatus(state.files.length ? `${state.files.length} file${state.files.length === 1 ? '' : 's'} ready.` : '', false);
   });
   chip.append(name, remove);
   return chip;
@@ -199,13 +261,14 @@ function addFiles(files) {
     const oversized = incoming.some(f => f && f.size > MAX_FILE_SIZE);
     setStatus(
       oversized
-        ? 'One or more files exceeded 25 MB. Supported formats: PDF, JPG, PNG, WEBP, TXT, MD, CSV, or RTF (up to 25 MB each).'
-        : 'Some files were skipped. Supported formats: PDF, JPG, PNG, WEBP, TXT, MD, CSV, or RTF (up to 25 MB each).'
+        ? 'One or more files exceeded 25 MB. Supported formats: PDF, DOC, DOCX, JPG, PNG, WEBP, TXT, MD, CSV, or RTF (up to 25 MB each).'
+        : 'Some files were skipped. Supported formats: PDF, DOC, DOCX, JPG, PNG, WEBP, TXT, MD, CSV, or RTF (up to 25 MB each).',
+      true
     );
   } else if (incoming.length > remaining) {
-    setStatus(`Added ${toAdd.length} file(s). Maximum is ${MAX_FILES} files.`);
+    setStatus(`Added ${toAdd.length} file(s). Maximum is ${MAX_FILES} files.`, false);
   } else {
-    setStatus(`${state.files.length} file${state.files.length === 1 ? '' : 's'} ready.`);
+    setStatus(`${state.files.length} file${state.files.length === 1 ? '' : 's'} ready.`, false);
   }
 }
 
@@ -372,7 +435,7 @@ function startFreshQuiz(seconds = null) {
     renderTimerDisplay();
   }
 
-  setScoreStatus('');
+  setScoreStatus('', false);
   renderQuiz();
 }
 
@@ -486,6 +549,7 @@ async function shareCurrentPack() {
 }
 
 async function joinSharedRoom(codeInput, nameInput) {
+  clearAllWarnings();
   const code = String(codeInput || '').trim().toUpperCase();
   const name = String(nameInput || '').trim();
   if (!code) throw new Error('Enter a room code (e.g. ABC-123).');
@@ -555,7 +619,11 @@ async function refreshLeaderboard() {
 
 function showPack(pack, options = {}) {
   stopQuizTimer();
-  state.pack = pack;
+  const balancedPack = {
+    ...pack,
+    quiz: balanceQuizOptions(pack.quiz)
+  };
+  state.pack = balancedPack;
   state.activeCard = 0;
   state.activeQuiz = 0;
   state.score = 0;
@@ -566,13 +634,14 @@ function showPack(pack, options = {}) {
   state.timerSeconds = null;
   state.timeRemaining = null;
   state.quizStartedAt = Date.now();
+  clearAllWarnings();
 
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(pack));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(balancedPack));
   } catch (_) {}
 
-  if ($('#workspace-course')) $('#workspace-course').textContent = pack.title;
-  if ($('#course-summary')) $('#course-summary').textContent = pack.summary;
+  if ($('#workspace-course')) $('#workspace-course').textContent = balancedPack.title;
+  if ($('#course-summary')) $('#course-summary').textContent = balancedPack.summary;
   if ($('#source-note')) {
     $('#source-note').textContent = options.restored
       ? 'Restored from local storage. Ready for calm offline review.'
@@ -582,7 +651,7 @@ function showPack(pack, options = {}) {
   const terms = $('#key-terms');
   if (terms) {
     terms.replaceChildren(
-      ...(pack.keyTerms || []).map(item => {
+      ...(balancedPack.keyTerms || []).map(item => {
         const term = document.createElement('dt');
         const definition = document.createElement('dd');
         term.textContent = item.term;
@@ -592,8 +661,8 @@ function showPack(pack, options = {}) {
     );
   }
 
-  renderSubheadingSections(pack.sections);
-  renderEndNotes(pack.endNotes);
+  renderSubheadingSections(balancedPack.sections);
+  renderEndNotes(balancedPack.endNotes);
   renderTimerDisplay();
 
   if ($('#workspace')) $('#workspace').hidden = false;
@@ -759,23 +828,29 @@ function gradeQuiz(index) {
 }
 
 function showOfflineMessage() {
+  clearAllWarnings();
   const savedHint = hasSavedPack()
     ? ' Your previously saved pack is still stored on this device if you want to review it.'
     : '';
-  setStatus(`Your internet connection is off. Check your network and try again.${savedHint}`);
+  setStatus(`Your internet connection is off. Check your network and try again.${savedHint}`, true);
 }
 
 async function submitPack(event) {
   event.preventDefault();
+  clearAllWarnings();
+
   const courseOrTopic = $('#course').value.trim();
   if (courseOrTopic.length < 2) {
-    return setStatus(state.mode === 'topic' ? 'Enter a topic to study (at least 2 characters).' : 'Enter your course name.');
+    return setStatus(
+      state.mode === 'topic' ? 'Enter a topic to study (at least 2 characters).' : 'Enter your course name.',
+      true
+    );
   }
   if (state.mode === 'notes' && !state.files.length && !$('#pasted-notes').value.trim()) {
-    return setStatus('Add a note, image, PDF, text file, or paste your notes.');
+    return setStatus('Add a note, image, PDF, text file, or paste your notes.', true);
   }
   if (!$('#consent').checked) {
-    return setStatus('Confirm that you have permission to upload these materials.');
+    return setStatus('Confirm that you have permission to upload these materials.', true);
   }
 
   if (!navigator.onLine) {
@@ -784,7 +859,6 @@ async function submitPack(event) {
 
   $('#loading').hidden = false;
   $('#submit').disabled = true;
-  setStatus('');
 
   const requestedCount = Number($('#question-count-select')?.value || (state.sessionMode === 'shared' ? 35 : 10));
 
@@ -836,7 +910,7 @@ async function submitPack(event) {
     if (isNetworkError) {
       showOfflineMessage();
     } else {
-      setStatus(msg || 'Could not create this study pack. Please try again.');
+      setStatus(msg || 'Could not create this study pack. Please try again.', true);
     }
   } finally {
     $('#loading').hidden = true;
@@ -872,7 +946,20 @@ $('#mode-notes-btn')?.addEventListener('click', () => setMode('notes'));
 $('#session-solo-btn')?.addEventListener('click', () => setSessionMode('solo'));
 $('#session-shared-btn')?.addEventListener('click', () => setSessionMode('shared'));
 
-['#course', '#exam-date', '#exam-type'].forEach(selector => $(selector)?.addEventListener('input', updateHeader));
+['#course', '#exam-date', '#exam-type', '#pasted-notes'].forEach(selector => {
+  $(selector)?.addEventListener('input', () => {
+    updateHeader();
+    if (statusEl?.classList.contains('status-error')) setStatus('', false);
+  });
+});
+
+['#participant-name', '#join-room-code'].forEach(selector => {
+  $(selector)?.addEventListener('input', () => {
+    setJoinStatus('', false);
+    setScoreStatus('', false);
+  });
+});
+
 $('#choose-files')?.addEventListener('click', () => fileInput.click());
 $('#snap-notes')?.addEventListener('click', () => cameraInput.click());
 fileInput?.addEventListener('change', () => {
@@ -965,13 +1052,12 @@ $('#share-pack-btn')?.addEventListener('click', async () => {
 });
 
 $('#join-room-btn')?.addEventListener('click', async () => {
-  const statusBox = $('#join-room-status');
   try {
-    if (statusBox) statusBox.textContent = 'Joining room...';
+    setJoinStatus('Joining room...', false);
     await joinSharedRoom($('#join-room-code')?.value, $('#participant-name')?.value);
-    if (statusBox) statusBox.textContent = `Joined room ${state.roomCode}.`;
+    setJoinStatus(`Joined room ${state.roomCode}.`, false);
   } catch (err) {
-    if (statusBox) statusBox.textContent = err.message || 'Could not join room.';
+    setJoinStatus(err.message || 'Could not join room.', true);
   }
 });
 
@@ -988,9 +1074,9 @@ $('#timer-select')?.addEventListener('change', () => {
 $('#submit-score-btn')?.addEventListener('click', async () => {
   try {
     await submitQuizScore();
-    setScoreStatus(`Score posted to room ${state.roomCode}!`);
+    setScoreStatus(`Score posted to room ${state.roomCode}!`, false);
   } catch (err) {
-    setScoreStatus(err.message || 'Could not post score.');
+    setScoreStatus(err.message || 'Could not post score.', true);
   }
 });
 
@@ -1002,11 +1088,11 @@ $('#print-pack')?.addEventListener('click', () => window.print());
 
 $('#new-pack')?.addEventListener('click', () => {
   stopQuizTimer();
+  clearAllWarnings();
   $('#workspace').hidden = true;
   $('#setup-card').hidden = false;
   state.files = [];
   renderFiles();
-  setStatus('');
   setStudyDepth(state.studyDepth);
   setMode(state.mode);
   window.scrollTo({ top: 0, behavior: 'smooth' });
