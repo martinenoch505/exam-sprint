@@ -911,3 +911,360 @@ function renderQuiz() {
       text.textContent = option;
       radio.addEventListener('change', () => gradeQuiz(index));
       label.append(radio, text);
+      return label;
+    })
+  );
+
+  const savedChoice = state.quizAnswers[state.activeQuiz];
+  if (savedChoice !== undefined) {
+    state.answered = true;
+    const labels = [...options.querySelectorAll('.option')];
+    labels.forEach((label, optionIndex) => {
+      const radio = label.querySelector('input');
+      radio.disabled = true;
+      if (optionIndex === savedChoice) radio.checked = true;
+      if (optionIndex === item.correctIndex) label.classList.add('correct');
+      if (optionIndex === savedChoice && savedChoice !== item.correctIndex) label.classList.add('incorrect');
+    });
+    $('#quiz-feedback').textContent = savedChoice === item.correctIndex
+      ? 'Correct — steady progress.'
+      : 'Not quite. Read the note below and continue.';
+    $('#toggle-explanation').hidden = false;
+  }
+}
+
+function gradeQuiz(index) {
+  if (state.answered || state.quizCompleted) return;
+  state.answered = true;
+  state.quizAnswers[state.activeQuiz] = index;
+  const item = state.pack.quiz[state.activeQuiz];
+  const labels = [...$('#quiz-options').querySelectorAll('.option')];
+  labels.forEach((label, optionIndex) => {
+    const radio = label.querySelector('input');
+    radio.disabled = true;
+    if (optionIndex === item.correctIndex) label.classList.add('correct');
+    if (optionIndex === index && index !== item.correctIndex) label.classList.add('incorrect');
+  });
+  const correct = index === item.correctIndex;
+  if (correct) state.score += 1;
+  $('#quiz-score').textContent = `${state.score} correct`;
+  $('#quiz-feedback').textContent = correct ? 'Correct — steady progress.' : 'Not quite. Read the note below and continue.';
+  $('#toggle-explanation').hidden = false;
+}
+
+function showOfflineMessage() {
+  clearAllWarnings();
+  const savedHint = hasSavedPack()
+    ? ' Your previously saved pack is still stored on this device if you want to review it.'
+    : '';
+  setStatus(`Your internet connection is off. Check your network and try again.${savedHint}`, true);
+}
+
+async function submitPack(event) {
+  event.preventDefault();
+  clearAllWarnings();
+
+  const courseOrTopic = $('#course').value.trim();
+  if (courseOrTopic.length < 2) {
+    return setStatus(
+      state.mode === 'topic' ? 'Enter a topic to study (at least 2 characters).' : 'Enter your course name.',
+      true
+    );
+  }
+  if (state.mode === 'notes' && !state.files.length && !$('#pasted-notes').value.trim()) {
+    return setStatus('Add a note, image, PDF, text file, or paste your notes.', true);
+  }
+  if (!$('#consent').checked) {
+    return setStatus('Confirm that you have permission to upload these materials.', true);
+  }
+
+  if (!navigator.onLine) {
+    return showOfflineMessage();
+  }
+
+  $('#loading').hidden = false;
+  $('#submit').disabled = true;
+
+  const requestedCount = Number($('#question-count-select')?.value || (state.sessionMode === 'shared' ? 35 : 10));
+
+  const data = new FormData();
+  data.set('mode', state.mode);
+  data.set('studyDepth', state.studyDepth);
+  data.set('sessionMode', state.sessionMode);
+  data.set('questionCount', String(requestedCount));
+  data.set('course', courseOrTopic);
+  const context = $('#topic-context')?.value?.trim();
+  if (context) data.set('topicContext', context);
+  data.set('examDate', $('#exam-date').value);
+  data.set('examType', $('#exam-type').value);
+  data.set('pastedNotes', state.mode === 'notes' ? $('#pasted-notes').value.trim() : '');
+  data.set('consent', 'true');
+  if (state.mode === 'notes') {
+    state.files.forEach(file => data.append('files', file, file.name));
+  }
+
+  try {
+    const response = await fetch('/api/study-pack', { method: 'POST', body: data });
+    const rawText = await response.text();
+    let body = {};
+    if (rawText) {
+      try {
+        body = JSON.parse(rawText);
+      } catch (_) {
+        if (!response.ok) {
+          throw new Error('Your internet connection is off or unstable. Check your network and try again.');
+        }
+        throw new Error('Received an invalid response from the server. Please try again.');
+      }
+    }
+    if (!response.ok) {
+      const serverMsg = body.error || 'Could not create this study pack.';
+      if (/timeout|connect|network|offline|etimedout|econnreset|enotfound/i.test(serverMsg)) {
+        throw new Error('Your internet connection is off or timed out. Check your network and try again.');
+      }
+      throw new Error(serverMsg);
+    }
+    showPack(body);
+  } catch (error) {
+    const msg = error?.message || '';
+    const isNetworkError =
+      !navigator.onLine ||
+      error?.name === 'TypeError' ||
+      /network|failed to fetch|load failed|offline|internet connection|timed out|connect/i.test(msg);
+
+    if (isNetworkError) {
+      showOfflineMessage();
+    } else {
+      setStatus(msg || 'Could not create this study pack. Please try again.', true);
+    }
+  } finally {
+    $('#loading').hidden = true;
+    $('#submit').disabled = false;
+  }
+}
+
+function updateOnlineStatus() {
+  const dot = document.querySelector('.status-dot');
+  if (!dot) return;
+  if (navigator.onLine) {
+    dot.innerHTML = '<i></i> Ready';
+    dot.style.color = '';
+  } else {
+    dot.innerHTML = '<i style="background:#d97706"></i> Offline';
+    dot.style.color = 'var(--muted)';
+  }
+}
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
+window.addEventListener('online', updateOnlineStatus);
+window.addEventListener('offline', updateOnlineStatus);
+updateOnlineStatus();
+
+$('#depth-cram-btn')?.addEventListener('click', () => setStudyDepth('cram'));
+$('#depth-indepth-btn')?.addEventListener('click', () => setStudyDepth('indepth'));
+$('#mode-topic-btn')?.addEventListener('click', () => setMode('topic'));
+$('#mode-notes-btn')?.addEventListener('click', () => setMode('notes'));
+$('#session-solo-btn')?.addEventListener('click', () => setSessionMode('solo'));
+$('#session-shared-btn')?.addEventListener('click', () => setSessionMode('shared'));
+
+['#course', '#exam-date', '#exam-type', '#pasted-notes'].forEach(selector => {
+  $(selector)?.addEventListener('input', () => {
+    updateHeader();
+    if (statusEl?.classList.contains('status-error')) setStatus('', false);
+  });
+});
+
+['#participant-name', '#join-room-code'].forEach(selector => {
+  $(selector)?.addEventListener('input', () => {
+    setJoinStatus('', false);
+    setScoreStatus('', false);
+  });
+});
+
+$('#choose-files')?.addEventListener('click', () => fileInput.click());
+$('#snap-notes')?.addEventListener('click', () => cameraInput.click());
+fileInput?.addEventListener('change', () => {
+  addFiles(fileInput.files);
+  fileInput.value = '';
+});
+cameraInput?.addEventListener('change', () => {
+  addFiles(cameraInput.files);
+  cameraInput.value = '';
+});
+
+const dropzone = $('#dropzone');
+if (dropzone) {
+  ['dragenter', 'dragover'].forEach(type =>
+    dropzone.addEventListener(type, event => {
+      event.preventDefault();
+      dropzone.classList.add('dragging');
+    })
+  );
+  ['dragleave', 'drop'].forEach(type =>
+    dropzone.addEventListener(type, event => {
+      event.preventDefault();
+      dropzone.classList.remove('dragging');
+    })
+  );
+  dropzone.addEventListener('drop', event => addFiles(event.dataTransfer.files));
+  dropzone.addEventListener('click', event => {
+    if (event.target.closest('button')) return;
+    fileInput.click();
+  });
+  dropzone.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      fileInput.click();
+    }
+  });
+}
+
+form?.addEventListener('submit', submitPack);
+document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => switchTab(button.dataset.tab)));
+$('#flashcard')?.addEventListener('click', () => $('#flashcard').classList.toggle('flipped'));
+$('#review-card')?.addEventListener('click', advanceCard);
+$('#got-card')?.addEventListener('click', advanceCard);
+
+$('#prev-question')?.addEventListener('click', () => {
+  if (!state.pack?.quiz?.length || state.quizCompleted) return;
+  if (state.activeQuiz > 0) {
+    state.activeQuiz -= 1;
+    renderQuiz();
+  }
+});
+
+$('#next-question')?.addEventListener('click', () => {
+  if (!state.pack?.quiz?.length) return;
+  if (state.quizCompleted) {
+    startFreshQuiz(state.timerSeconds);
+    return;
+  }
+  if (state.activeQuiz < state.pack.quiz.length - 1) {
+    state.activeQuiz += 1;
+    renderQuiz();
+  } else {
+    finishQuiz('Quiz completed!');
+  }
+});
+
+$('#toggle-explanation')?.addEventListener('click', () => {
+  const explanation = $('#quiz-explanation');
+  explanation.hidden = !explanation.hidden;
+  $('#toggle-explanation').textContent = explanation.hidden ? 'Show explanation' : 'Hide explanation';
+});
+
+$('#save-local')?.addEventListener('click', () => {
+  if (!state.pack) return;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.pack));
+  $('#save-status').textContent = 'Saved on this device.';
+});
+
+$('#share-pack-btn')?.addEventListener('click', async () => {
+  const btn = $('#share-pack-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const msg = await shareCurrentPack();
+    $('#save-status').textContent = msg;
+  } catch (err) {
+    $('#save-status').textContent = err.message || 'Could not create share code.';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+$('#join-room-btn')?.addEventListener('click', async () => {
+  try {
+    setJoinStatus('Joining room...', false);
+    await joinSharedRoom($('#join-room-code')?.value, $('#participant-name')?.value);
+    setJoinStatus(`Joined room ${state.roomCode}.`, false);
+  } catch (err) {
+    setJoinStatus(err.message || 'Could not join room.', true);
+  }
+});
+
+$('#start-timed-quiz-btn')?.addEventListener('click', () => {
+  const raw = $('#timer-select')?.value;
+  startFreshQuiz(raw ? Number(raw) : null);
+});
+
+$('#timer-select')?.addEventListener('change', () => {
+  if (state.roomCode && !state.quizActive) return;
+  const raw = $('#timer-select')?.value;
+  startFreshQuiz(raw ? Number(raw) : null);
+});
+
+$('#submit-score-btn')?.addEventListener('click', async () => {
+  try {
+    await submitQuizScore();
+    setScoreStatus(`Score posted to room ${state.roomCode}!`, false);
+  } catch (err) {
+    setScoreStatus(err.message || 'Could not post score.', true);
+  }
+});
+
+$('#refresh-leaderboard-btn')?.addEventListener('click', async () => {
+  await refreshLeaderboard();
+});
+
+$('#open-chat-room-btn')?.addEventListener('click', () => {
+  const drawer = $('#chat-drawer');
+  if (!drawer || !state.roomCode) return;
+  if (state.quizActive && !state.quizCompleted) return;
+  drawer.hidden = false;
+  renderChatMessages();
+  $('#chat-input')?.focus();
+});
+
+$('#close-chat-btn')?.addEventListener('click', () => {
+  const drawer = $('#chat-drawer');
+  if (!drawer) return;
+  drawer.hidden = true;
+  drawer.classList.remove('fullscreen');
+});
+
+$('#chat-fullscreen-btn')?.addEventListener('click', () => {
+  const drawer = $('#chat-drawer');
+  const btn = $('#chat-fullscreen-btn');
+  if (!drawer) return;
+  const isFull = drawer.classList.toggle('fullscreen');
+  if (btn) btn.textContent = isFull ? 'Exit full screen' : 'Full screen';
+});
+
+$('#chat-form')?.addEventListener('submit', event => {
+  event.preventDefault();
+  const input = $('#chat-input');
+  const text = input?.value?.trim();
+  if (!text || !chatSocket || chatSocket.readyState !== 1) return;
+  const sender = ($('#participant-name')?.value || state.participantName || 'Student').trim();
+  chatSocket.send(JSON.stringify({ type: 'chat_message', sender, text }));
+  input.value = '';
+});
+
+$('#print-pack')?.addEventListener('click', () => window.print());
+
+$('#new-pack')?.addEventListener('click', () => {
+  stopQuizTimer();
+  disconnectChatSocket();
+  clearAllWarnings();
+  state.roomCode = null;
+  state.quizActive = false;
+  state.chatMessages = [];
+  syncChatVisibility();
+  $('#workspace').hidden = true;
+  $('#setup-card').hidden = false;
+  state.files = [];
+  renderFiles();
+  setStudyDepth(state.studyDepth);
+  setMode(state.mode);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+});
+
+setStudyDepth('cram');
+setMode('topic');
+setSessionMode('solo');
+updateHeader();
+restoreSavedPack();
