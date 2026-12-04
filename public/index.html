@@ -277,7 +277,7 @@
                         </select>
                     </label>
                     <button class="button button-primary" type="button" id="start-timed-quiz-btn">Start quiz</button>
-                    <button class="button button-secondary" type="button" id="open-chat-room-btn">💬 Chat Room</button>
+                    <button class="button button-secondary" type="button" id="open-chat-room-btn" hidden>💬 Chat Room</button>
                 </div>
 
                 <div class="shared-lock-banner" id="shared-quiz-lock" hidden>
@@ -291,4 +291,71 @@
                     </fieldset>
                     <p class="quiz-feedback" id="quiz-feedback" role="status"></p>
                     <button class="text-button" id="toggle-explanation" type="button" hidden>Show explanation</button>
-                    <p class
+                    <p class="explanation" id="quiz-explanation" hidden></p>
+                </article>
+
+                <div class="quiz-footer-actions">
+                    <button class="button button-secondary" id="prev-question" type="button">← Previous</button>
+                    <button class="button button-primary" id="next-question" type="button">Next question →</button>
+                </div>
+
+                <div class="leaderboard-card">
+                    <div class="leaderboard-head">
+                        <div>
+                            <p class="eyebrow">Room standings</p>
+                            <h4>Leaderboard <span id="room-code-display"></span></h4>
+                        </div>
+                        <button class="button button-secondary" type="button" id="refresh-leaderboard-btn">Refresh</button>
+                    </div>
+                    <div class="field-grid">
+                        <label>
+                            Your name for leaderboard
+                            <input id="leaderboard-name" type="text" maxlength="40" autocomplete="off" placeholder="Uses your joined name">
+                        </label>
+                    </div>
+                    <div class="quiz-controls">
+                        <button class="button button-primary" type="button" id="submit-score-btn">Post score to room</button>
+                    </div>
+                    <p class="form-status" id="score-status" role="status"></p>
+                    <ol id="leaderboard-list"></ol>
+                </div>
+            </section>
+
+            <section class="panel" data-panel="export">
+                <div class="export-card">
+                    <p class="eyebrow">Keep or share</p>
+                    <h3>Save offline or share with classmates</h3>
+                    <p>Save your pack locally in this browser, print a clean summary copy, or generate a room code for group study.</p>
+                    <div class="export-actions">
+                        <button class="button button-secondary" type="button" id="save-local">Save on device</button>
+                        <button class="button button-secondary" type="button" id="share-pack-btn">Share room code</button>
+                        <button class="button button-primary" type="button" id="print-pack">Print notes</button>
+                    </div>
+                    <p class="form-status" id="save-status" role="status"></p>
+                </div>
+            </section>
+        </section>
+    </main>
+
+    <aside class="chat-drawer" id="chat-drawer" hidden aria-label="Study room chat">
+        <div class="chat-drawer-head">
+            <div>
+                <p class="eyebrow">Group chat</p>
+                <h3>Study Room <span id="chat-room-label"></span></h3>
+            </div>
+            <div class="chat-drawer-actions">
+                <button class="button button-secondary" type="button" id="chat-fullscreen-btn">Full screen</button>
+                <button class="button button-secondary" type="button" id="close-chat-btn">Close</button>
+            </div>
+        </div>
+        <div class="chat-messages" id="chat-messages" aria-live="polite"></div>
+        <form class="chat-form" id="chat-form">
+            <input id="chat-input" type="text" maxlength="500" autocomplete="off" placeholder="Message your study room…">
+            <button class="button button-primary" type="submit">Send</button>
+        </form>
+    </aside>
+
+    <script src="/app.js" defer></script>
+</body>
+
+</html>
