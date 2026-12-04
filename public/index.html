@@ -28,7 +28,7 @@
         <section class="hero">
             <span class="santa-cap" aria-hidden="true">
                 <img src="/santa-cap.png" alt="" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
-                <svg viewBox="0 0 140 100" width="100%" height="100%" fill="none" style="display:none" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)">
+                <svg viewBox="0 0 140 100" width="100%" height="100%" fill="none" style="display:none" xmlns="http://www.w3.org/2000/svg">
                     <defs>
                         <radialGradient id="velvetBody" cx="35%" cy="25%" r="75%">
                             <stop offset="0%" stop-color="#ff4b3e" />
@@ -264,159 +264,31 @@
                         <span id="quiz-score">0 correct</span>
                     </div>
                 </div>
+
                 <div class="quiz-controls">
                     <label>
                         Timer
                         <select id="timer-select">
-                            <option value="">Untimed</option>
+                            <option value="" class="solo-timer-option">Untimed</option>
                             <option value="180">3 minutes</option>
                             <option value="300" selected>5 minutes</option>
                             <option value="600">10 minutes</option>
                             <option value="900">15 minutes</option>
                         </select>
                     </label>
-                    <button class="button button-secondary" type="button" id="start-timed-quiz-btn">Restart / start timer</button>
+                    <button class="button button-primary" type="button" id="start-timed-quiz-btn">Start quiz</button>
+                    <button class="button button-secondary" type="button" id="open-chat-room-btn">💬 Chat Room</button>
                 </div>
-                <article class="quiz-card">
+
+                <div class="shared-lock-banner" id="shared-quiz-lock" hidden>
+                    <strong>Shared room timed mode:</strong> Select a timer and click <strong>Start quiz</strong> to reveal the questions. Once started, you submit your score directly to the room leaderboard.
+                </div>
+
+                <article class="quiz-card" id="quiz-stage">
                     <p id="quiz-question"></p>
                     <fieldset id="quiz-options">
                         <legend class="sr-only">Answer options</legend>
                     </fieldset>
                     <p class="quiz-feedback" id="quiz-feedback" role="status"></p>
                     <button class="text-button" id="toggle-explanation" type="button" hidden>Show explanation</button>
-                    <p class="explanation" id="quiz-explanation" hidden></p>
-                </article>
-                <div class="quiz-footer-actions">
-                    <button class="button button-secondary" id="prev-question" type="button">← Previous</button>
-                    <button class="button button-primary" id="next-question" type="button">Next question →</button>
-                    <button class="button button-secondary" id="submit-score-btn" type="button">Post score to room</button>
-                </div>
-                <p class="form-status" id="score-status" role="status"></p>
-            </section>
-
-            <section class="panel" data-panel="export">
-                <div class="export-card">
-                    <p class="eyebrow">Take it with you</p>
-                    <h3>Save or share this study pack</h3>
-                    <p>Your pack stays on this device when saved locally, or share a room code with your study group.</p>
-                    <div class="export-actions">
-                        <button class="button button-primary" type="button" id="save-local">Save on this device</button>
-                        <button class="button button-secondary" type="button" id="share-pack-btn">Create share code</button>
-                        <button class="button button-secondary" type="button" id="print-pack">Print summary</button>
-                    </div>
-                    <p class="form-status" id="save-status" role="status">
-                        Room code: <strong id="room-code-display">Not shared yet</strong>
-                    </p>
-                </div>
-
-                <div class="leaderboard-card" id="leaderboard-card">
-                    <div class="leaderboard-head">
-                        <div>
-                            <p class="eyebrow">Room standings</p>
-                            <h4>Leaderboard</h4>
-                        </div>
-                        <button class="button button-secondary" type="button" id="refresh-leaderboard-btn">Refresh</button>
-                    </div>
-                    <ol id="leaderboard-list"></ol>
-                </div>
-            </section>
-        </section>
-    </main>
-
-    <script>
-      (() => {
-        const now = new Date();
-        const active = (now.getMonth() === 11 && now.getDate() >= 1) || (now.getMonth() === 0 && now.getDate() <= 10);
-        if (!active) return;
-        document.body.classList.add("festive-season");
-
-        const container = document.getElementById("holiday-lights");
-        const heroBox = document.querySelector(".hero-box");
-        if (!container || !heroBox) return;
-
-        const colors = ["#ff2d20", "#ffd60a", "#30d158", "#38bdf8", "#ff5ec4", "#ff9f0a"];
-        const svgNS = "[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)";
-
-        function makeOvalBulb(x, y, angleDeg, color, idx) {
-          const g = document.createElementNS(svgNS, "g");
-          g.setAttribute("transform", `translate(${x.toFixed(1)}, ${y.toFixed(1)}) rotate(${angleDeg})`);
-
-          const socket = document.createElementNS(svgNS, "rect");
-          socket.setAttribute("x", "-3.5");
-          socket.setAttribute("y", "-4");
-          socket.setAttribute("width", "7");
-          socket.setAttribute("height", "4.5");
-          socket.setAttribute("rx", "1.2");
-          socket.setAttribute("fill", "#161d1a");
-
-          const bulb = document.createElementNS(svgNS, "ellipse");
-          bulb.setAttribute("cx", "0");
-          bulb.setAttribute("cy", "5.5");
-          bulb.setAttribute("rx", "5.5");
-          bulb.setAttribute("ry", "8");
-          bulb.setAttribute("fill", color);
-          bulb.style.animation = `bulbBright 1.35s ease-in-out ${(idx * 0.14).toFixed(2)}s infinite alternate`;
-          bulb.style.filter = `drop-shadow(0 0 8px ${color})`;
-
-          const highlight = document.createElementNS(svgNS, "ellipse");
-          highlight.setAttribute("cx", "-1.8");
-          highlight.setAttribute("cy", "3.2");
-          highlight.setAttribute("rx", "1.6");
-          highlight.setAttribute("ry", "3.2");
-          highlight.setAttribute("fill", "#ffffff");
-          highlight.setAttribute("opacity", "0.85");
-
-          g.append(socket, bulb, highlight);
-          return g;
-        }
-
-        function renderLights() {
-          const w = heroBox.clientWidth;
-          const h = heroBox.clientHeight;
-          if (!w || !h) return;
-
-          container.innerHTML = "";
-          const svg = document.createElementNS(svgNS, "svg");
-          svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
-          svg.setAttribute("width", String(w));
-          svg.setAttribute("height", String(h));
-
-          const pad = 4;
-          const cord = document.createElementNS(svgNS, "rect");
-          cord.setAttribute("x", String(pad));
-          cord.setAttribute("y", String(pad));
-          cord.setAttribute("width", String(Math.max(0, w - pad * 2)));
-          cord.setAttribute("height", String(Math.max(0, h - pad * 2)));
-          cord.setAttribute("rx", "19");
-          cord.setAttribute("fill", "none");
-          cord.setAttribute("stroke", "rgba(255,255,255,0.55)");
-          cord.setAttribute("stroke-width", "1.8");
-          svg.appendChild(cord);
-
-          let idx = 0;
-          const step = 30;
-
-          for (let x = 26; x <= w - 26; x += step) {
-            svg.appendChild(makeOvalBulb(x, pad, 0, colors[idx % colors.length], idx++));
-          }
-          for (let x = 26; x <= w - 26; x += step) {
-            svg.appendChild(makeOvalBulb(x, h - pad, 180, colors[idx % colors.length], idx++));
-          }
-          for (let y = 30; y <= h - 30; y += step) {
-            svg.appendChild(makeOvalBulb(pad, y, 90, colors[idx % colors.length], idx++));
-          }
-          for (let y = 30; y <= h - 30; y += step) {
-            svg.appendChild(makeOvalBulb(w - pad, y, -90, colors[idx % colors.length], idx++));
-          }
-
-          container.appendChild(svg);
-        }
-
-        renderLights();
-        window.addEventListener("resize", renderLights);
-      })();
-    </script>
-    <script src="/app.js"></script>
-</body>
-
-</html>
+                    <p class
