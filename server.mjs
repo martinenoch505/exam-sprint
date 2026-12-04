@@ -4,6 +4,8 @@ import dotenv from "dotenv";
 import multer from "multer";
 import pg from "pg";
 import crypto from "node:crypto";
+import http from "node:http";
+import { WebSocketServer } from "ws";
 import { GoogleGenAI } from "@google/genai";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -58,6 +60,8 @@ const pool = process.env.DATABASE_URL
     })
   : null;
 
+const memoryChatRooms = new Map();
+
 async function initDb() {
   if (!pool) {
     console.warn("DATABASE_URL not set; shared rooms and scores will not persist across restarts.");
@@ -81,7 +85,16 @@ async function initDb() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
 
+    CREATE TABLE IF NOT EXISTS room_messages (
+      id BIGSERIAL PRIMARY KEY,
+      pack_code TEXT NOT NULL REFERENCES shared_packs(code) ON DELETE CASCADE,
+      sender_name TEXT NOT NULL,
+      message_text TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
     CREATE INDEX IF NOT EXISTS idx_quiz_scores_code ON quiz_scores(pack_code);
+    CREATE INDEX IF NOT EXISTS idx_room_messages_code ON room_messages(pack_code, id);
   `);
 }
 
@@ -318,6 +331,46 @@ function validateFields(body, files) {
   }
 }
 
+async function getRecentRoomMessages(code, limit = 50) {
+  if (pool) {
+    const result = await pool.query(
+      `SELECT id, pack_code, sender_name, message_text, created_at
+       FROM room_messages
+       WHERE pack_code = $1
+       ORDER BY id DESC
+       LIMIT $2`,
+      [code, limit]
+    );
+    return result.rows.reverse();
+  }
+  const list = memoryChatRooms.get(code) || [];
+  return list.slice(-limit);
+}
+
+async function saveRoomMessage(code, senderName, messageText) {
+  if (pool) {
+    const inserted = await pool.query(
+      `INSERT INTO room_messages (pack_code, sender_name, message_text)
+       VALUES ($1, $2, $3)
+       RETURNING id, pack_code, sender_name, message_text, created_at`,
+      [code, senderName, messageText]
+    );
+    return inserted.rows[0];
+  }
+  const entry = {
+    id: Date.now() + Math.floor(Math.random() * 1000),
+    pack_code: code,
+    sender_name: senderName,
+    message_text: messageText,
+    created_at: new Date().toISOString()
+  };
+  const list = memoryChatRooms.get(code) || [];
+  list.push(entry);
+  if (list.length > 100) list.splice(0, list.length - 100);
+  memoryChatRooms.set(code, list);
+  return entry;
+}
+
 app.post("/api/study-pack", rateLimitStudyPack, upload.array("files", maxFiles), async (req, res, next) => {
   const files = req.files || [];
   try {
@@ -379,6 +432,23 @@ app.get("/api/shared-packs/:code", requireDb, async (req, res, next) => {
   }
 });
 
+app.get("/api/shared-packs/:code/messages", async (req, res, next) => {
+  try {
+    const code = String(req.params.code || "").trim().toUpperCase();
+    if (!/^[A-Z0-9]{3}-[A-Z0-9]{3}$/.test(code)) {
+      throw apiError(400, "Invalid room code format.");
+    }
+    if (pool) {
+      const exists = await pool.query("SELECT 1 FROM shared_packs WHERE code = $1", [code]);
+      if (!exists.rows.length) throw apiError(404, "Shared room not found.");
+    }
+    const messages = await getRecentRoomMessages(code, 50);
+    res.json({ code, messages });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.post("/api/shared-packs/:code/scores", requireDb, async (req, res, next) => {
   try {
     const code = String(req.params.code || "").trim().toUpperCase();
@@ -429,11 +499,87 @@ app.use((error, _req, res, _next) => {
   console.error(error); return res.status(500).json({ error: "Something unexpected happened. Please try again." });
 });
 
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: "/ws" });
+const roomSockets = new Map();
+
+function broadcastToRoom(code, payload) {
+  const sockets = roomSockets.get(code);
+  if (!sockets || !sockets.size) return;
+  const serialized = JSON.stringify(payload);
+  for (const client of sockets) {
+    if (client.readyState === 1) {
+      client.send(serialized);
+    }
+  }
+}
+
+wss.on("connection", async (ws, req) => {
+  try {
+    const reqUrl = new URL(req.url || "/ws", `http://${req.headers.host || "localhost"}`);
+    const code = String(reqUrl.searchParams.get("room") || "").trim().toUpperCase();
+    const initialName = String(reqUrl.searchParams.get("name") || "Student").trim().slice(0, 40) || "Student";
+
+    if (!/^[A-Z0-9]{3}-[A-Z0-9]{3}$/.test(code)) {
+      ws.close(1008, "Invalid room code");
+      return;
+    }
+
+    if (pool) {
+      const exists = await pool.query("SELECT 1 FROM shared_packs WHERE code = $1", [code]);
+      if (!exists.rows.length) {
+        ws.close(1008, "Room not found");
+        return;
+      }
+    }
+
+    ws.roomCode = code;
+    ws.senderName = initialName;
+
+    if (!roomSockets.has(code)) roomSockets.set(code, new Set());
+    roomSockets.get(code).add(ws);
+
+    const history = await getRecentRoomMessages(code, 50);
+    ws.send(JSON.stringify({ type: "history", messages: history }));
+
+    ws.on("message", async raw => {
+      try {
+        const parsed = JSON.parse(String(raw || ""));
+        if (parsed?.type === "set_name" && typeof parsed.name === "string") {
+          const cleanName = parsed.name.trim().slice(0, 40);
+          if (cleanName) ws.senderName = cleanName;
+          return;
+        }
+        if (parsed?.type === "chat_message") {
+          const text = typeof parsed.text === "string" ? parsed.text.trim().slice(0, 600) : "";
+          const sender = typeof parsed.sender === "string" && parsed.sender.trim()
+            ? parsed.sender.trim().slice(0, 40)
+            : ws.senderName;
+          if (!text) return;
+          ws.senderName = sender;
+          const saved = await saveRoomMessage(code, sender, text);
+          broadcastToRoom(code, { type: "chat_message", message: saved });
+        }
+      } catch (_) {}
+    });
+
+    ws.on("close", () => {
+      const set = roomSockets.get(code);
+      if (set) {
+        set.delete(ws);
+        if (!set.size) roomSockets.delete(code);
+      }
+    });
+  } catch (_) {
+    ws.close(1011, "Chat connection error");
+  }
+});
+
 initDb()
   .then(() => {
-    app.listen(port, () => console.log(`Exam Sprint is running at http://localhost:${port}`));
+    server.listen(port, () => console.log(`Exam Sprint is running at http://localhost:${port}`));
   })
   .catch(err => {
     console.error("Failed to initialize database:", err);
-    app.listen(port, () => console.log(`Exam Sprint is running (DB init pending) at http://localhost:${port}`));
+    server.listen(port, () => console.log(`Exam Sprint is running (DB init pending) at http://localhost:${port}`));
   });
