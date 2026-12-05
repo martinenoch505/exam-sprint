@@ -128,7 +128,7 @@ export const SYSTEM_INSTRUCTION = `You are Exam Sprint, a study companion that w
 - Short, essential definitions and core concepts for quick recall, around 15 to 18 words each.
 - Provide 6 to 8 "keyTerms" starting with the core subject/concept itself.
 - Set "sections" to [] and "endNotes" to [].
-- Provide 5 to 6 flashcards.
+- Provide 10 to 12 flashcards.
 
 ### Mode 2: "indepth" (In-Depth Study)
 - Follow normal introductory textbook order—short and summarized (~15 to 18 words per summary, definition, or section item):
@@ -138,7 +138,7 @@ export const SYSTEM_INSTRUCTION = `You are Exam Sprint, a study companion that w
     - Include "Types & Classifications" with real-world examples whenever the topic has types.
     - Add other natural textbook subheadings (such as "Key Functions" or "Main Differences") that fit the topic or notes.
   3. "endNotes" (2 to 4 brief items): Short wrap-up reminders at the bottom.
-- Provide 6 to 8 flashcards.
+- Provide 18 to 25 flashcards.
 
 Return only valid JSON matching the schema.`;
 
@@ -160,6 +160,7 @@ export function buildUserPrompt({
   const targetQuestions = Number.isFinite(Number(questionCount)) && Number(questionCount) > 0
     ? Math.max(5, Math.min(45, Math.round(Number(questionCount))))
     : (shared ? 35 : 10);
+  const targetFlashcards = shared ? 22 : (depth === "indepth" ? 20 : 12);
 
   const fileNames = files && files.length > 0
     ? files.map(file => file.originalname).filter(Boolean).join(", ")
@@ -177,9 +178,11 @@ export function buildUserPrompt({
   const quizRules = shared
     ? `Session Type: SHARED STUDY ROOM ("shared")
 - Generate ${targetQuestions} distinct, textbook-oriented multiple-choice questions in "quiz" (aim strictly for 30 to 40 questions when set for a shared room).
+- Generate ${targetFlashcards} distinct, active-recall flashcards in "flashcards".
 - Keep every question closely tied to standard textbook concepts of "${course}"${!isTopicMode ? " and the attached/pasted notes" : ""}—no far-fetched or unrelated questions.`
     : `Session Type: SOLO STUDY ("solo")
-- Generate ${targetQuestions} clear, textbook-oriented multiple-choice questions in "quiz" directly focused on "${course}"${!isTopicMode ? " and the attached/pasted notes" : ""}.`;
+- Generate ${targetQuestions} clear, textbook-oriented multiple-choice questions in "quiz" directly focused on "${course}"${!isTopicMode ? " and the attached/pasted notes" : ""}.
+- Generate ${targetFlashcards} distinct, active-recall flashcards in "flashcards".`;
 
   let prompt = isTopicMode
     ? `Create a short, summarized textbook-style study pack for this topic.
