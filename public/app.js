@@ -382,7 +382,7 @@ function syncSharedQuizLockUI() {
     timerSelect.value = '300';
   }
 
-  const locked = isShared && !state.quizActive && !state.quizCompleted;
+  const locked = !state.quizActive && !state.quizCompleted;
   if (lockBanner) lockBanner.hidden = !locked;
   if (quizStage) quizStage.hidden = locked;
   if (footerActions) footerActions.hidden = locked;
