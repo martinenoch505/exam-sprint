@@ -17,28 +17,22 @@
   box-shadow: 0 6px 16px rgba(18, 88, 66, 0.24);
 }
 
-/* Flat, single-row navigation bar */
+/* Visible, non-swipeable tab bar */
 .workspace .tabs {
   display: flex;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  gap: 0.25rem;
-  padding: 0.4rem;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0.45rem;
   margin-bottom: 1.25rem;
   border-radius: 14px;
-  background: rgba(15, 76, 57, 0.1);
-  border: 1px solid rgba(15, 76, 57, 0.2);
-  scrollbar-width: none;
-}
-
-.workspace .tabs::-webkit-scrollbar {
-  display: none;
+  background: rgba(15, 76, 57, 0.08);
+  border: 1px solid rgba(15, 76, 57, 0.18);
 }
 
 .workspace .tabs .tab {
-  flex: 0 0 auto;
-  padding: 0.75rem 1.1rem;
-  font-size: 0.95rem;
+  flex: 1 1 140px;
+  padding: 0.72rem 0.9rem;
+  font-size: 0.92rem;
   font-weight: 700;
   border-radius: 10px;
   color: #1a533e;
@@ -56,10 +50,10 @@
 .workspace .tabs .tab.active {
   background: #125842;
   color: #ffffff;
-  box-shadow: 0 4px 10px rgba(18, 88, 66, 0.25);
+  box-shadow: 0 4px 10px rgba(18, 88, 66, 0.22);
 }
 
-/* Clean section styling without heavy container boxes */
+/* Flat, open study sections without heavy inner boxes */
 .workspace .panel .eyebrow {
   display: inline-block;
   padding: 0.24rem 0.6rem;
@@ -75,12 +69,12 @@
 .workspace .quiz-card,
 .workspace .leaderboard-card,
 .workspace .export-card {
+  border: none;
   border-top: none;
   background: transparent;
   box-shadow: none;
   padding-left: 0;
   padding-right: 0;
-  border: none;
 }
 
 .arcade-wrap {
@@ -134,7 +128,7 @@
 
 .arcade-pill-btn:hover {
   background: rgba(255, 255, 255, 0.18);
-  transform: translateY(-1px);
+  transform: translateY(-2px);
 }
 
 .arcade-grid {
