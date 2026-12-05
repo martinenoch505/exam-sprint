@@ -1,1272 +1,411 @@
-const $ = selector => document.querySelector(selector);
+const BEST_SCORES_KEY = 'exam-sprint-minigames-best';
 
-const state = {
-  mode: 'topic',
-  studyDepth: 'cram',
-  sessionMode: 'solo', // 'solo' | 'shared'
-  files: [],
-  pack: null,
-  activeCard: 0,
-  activeQuiz: 0,
-  score: 0,
-  answered: false,
-  quizActive: false,
-  quizCompleted: false,
-  scoreSubmitted: false,
-  quizAnswers: {},
-  roomCode: null,
-  participantName: '',
-  timerSeconds: 300,
-  timeRemaining: null,
-  quizStartedAt: null,
-  scores: [],
-  chatMessages: []
-};
+const GAMES = [
+  { id: 'match', icon: '⚡', accent: '#38bdf8', name: 'Speed Match', sub: '10 Pairs • +10s Per Match' },
+  { id: 'blitz', icon: '🔥', accent: '#fb923c', name: 'True / False Blitz', sub: 'Random Calls • +10s Streak' },
+  { id: 'fill', icon: '🧩', accent: '#a78bfa', name: 'Fill the Blank', sub: '4 Chips • Quick Recall' },
+  { id: 'scramble', icon: '🔤', accent: '#34d399', name: 'Term Scramble', sub: 'Unscramble Key Terms' },
+  { id: 'sudden', icon: '💀', accent: '#f87171', name: 'Sudden Death', sub: '1 Life • High-Score Run' }
+];
 
-let timerIntervalId = null;
-let chatSocket = null;
+let muted = false;
+let activeTimer = null;
+let bestScores = loadBest();
+let audioCtx = null;
 
-const form = $('#pack-form');
-const fileInput = $('#files');
-const cameraInput = $('#camera');
-const statusEl = $('#status');
-const STORAGE_KEY = 'exam-sprint-study-pack';
-const NAME_STORAGE_KEY = 'exam-sprint-participant-name';
-const MAX_FILE_SIZE = 25 * 1024 * 1024;
-const MAX_FILES = 30;
-const ALLOWED_MIME_TYPES = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'application/pdf',
-  'application/msword',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'text/plain',
-  'text/markdown',
-  'text/csv',
-  'application/rtf'
-]);
-const ALLOWED_EXTENSIONS = new Set([
-  '.jpg',
-  '.jpeg',
-  '.png',
-  '.webp',
-  '.pdf',
-  '.doc',
-  '.docx',
-  '.txt',
-  '.md',
-  '.csv',
-  '.rtf'
-]);
-
-function setStatus(message, isError = false) {
-  if (!statusEl) return;
-  statusEl.textContent = message;
-  statusEl.classList.toggle('status-error', Boolean(message && isError));
+function loadBest() {
+  try { return JSON.parse(localStorage.getItem(BEST_SCORES_KEY) || '{}'); }
+  catch (_) { return {}; }
 }
 
-function setScoreStatus(message, isError = false) {
-  const el = $('#score-status');
-  if (!el) return;
-  el.textContent = message;
-  el.classList.toggle('status-error', Boolean(message && isError));
-}
-
-function setJoinStatus(message, isError = false) {
-  const el = $('#join-room-status');
-  if (!el) return;
-  el.textContent = message;
-  el.classList.toggle('status-error', Boolean(message && isError));
-}
-
-function clearAllWarnings() {
-  setStatus('', false);
-  setScoreStatus('', false);
-  setJoinStatus('', false);
-}
-
-function isPermittedFile(file) {
-  if (!file || typeof file.name !== 'string') return false;
-  if (file.size > MAX_FILE_SIZE) return false;
-  const ext = file.name.includes('.') ? `.${file.name.split('.').pop().toLowerCase()}` : '';
-  const mime = (file.type || '').toLowerCase();
-  if (ALLOWED_EXTENSIONS.has(ext)) return true;
-  return ALLOWED_MIME_TYPES.has(mime) || mime.includes('pdf');
-}
-
-function balanceQuizOptions(quizList) {
-  if (!Array.isArray(quizList)) return [];
-  let prevIndex = -1;
-  let streak = 0;
-
-  return quizList.map(q => {
-    if (!Array.isArray(q?.options) || q.options.length < 2) return q;
-    const entries = q.options.map((opt, idx) => ({
-      text: opt,
-      isCorrect: idx === q.correctIndex
-    }));
-
-    for (let i = entries.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [entries[i], entries[j]] = [entries[j], entries[i]];
-    }
-
-    let nextCorrect = entries.findIndex(e => e.isCorrect);
-    if (nextCorrect === prevIndex && streak >= 1) {
-      const altIdx = entries.findIndex((_, idx) => idx !== prevIndex);
-      if (altIdx >= 0 && nextCorrect >= 0) {
-        [entries[nextCorrect], entries[altIdx]] = [entries[altIdx], entries[nextCorrect]];
-        nextCorrect = altIdx;
-      }
-    }
-
-    if (nextCorrect === prevIndex) {
-      streak += 1;
-    } else {
-      prevIndex = nextCorrect;
-      streak = 0;
-    }
-
-    return {
-      ...q,
-      options: entries.map(e => e.text),
-      correctIndex: nextCorrect >= 0 ? nextCorrect : q.correctIndex
-    };
-  });
-}
-
-function updateHeader() {
-  const course = $('#course')?.value?.trim() || '';
-  const date = $('#exam-date')?.value || '';
-  const type = $('#exam-type')?.value || '';
-  const depthLabel = state.studyDepth === 'indepth' ? 'In-Depth Study' : 'Fast Cram';
-
-  if ($('#header-course')) {
-    $('#header-course').textContent = course || (state.pack ? state.pack.title : 'Your study space');
-  }
-  if ($('#badge-date')) {
-    $('#badge-date').textContent = date
-      ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${date}T12:00:00`))
-      : 'Set your exam date';
-  }
-  if ($('#badge-type')) $('#badge-type').textContent = type;
-  const depthBadge = $('#badge-depth');
-  if (depthBadge) depthBadge.textContent = depthLabel;
-}
-
-function setStudyDepth(depth) {
-  state.studyDepth = depth === 'indepth' ? 'indepth' : 'cram';
-  const isIndepth = state.studyDepth === 'indepth';
-
-  const cramBtn = $('#depth-cram-btn');
-  const indepthBtn = $('#depth-indepth-btn');
-
-  if (cramBtn) {
-    cramBtn.classList.toggle('active', !isIndepth);
-    cramBtn.setAttribute('aria-pressed', String(!isIndepth));
-  }
-  if (indepthBtn) {
-    indepthBtn.classList.toggle('active', isIndepth);
-    indepthBtn.setAttribute('aria-pressed', String(isIndepth));
-  }
-
-  updateHeader();
-}
-
-function setMode(mode) {
-  state.mode = mode;
-  const isTopic = mode === 'topic';
-  const topicBtn = $('#mode-topic-btn');
-  const notesBtn = $('#mode-notes-btn');
-
-  if (topicBtn) {
-    topicBtn.classList.toggle('active', isTopic);
-    topicBtn.setAttribute('aria-selected', String(isTopic));
-  }
-  if (notesBtn) {
-    notesBtn.classList.toggle('active', !isTopic);
-    notesBtn.setAttribute('aria-selected', String(!isTopic));
-  }
-
-  const packForm = $('#pack-form');
-  if (packForm) {
-    packForm.classList.toggle('mode-topic', isTopic);
-    packForm.classList.toggle('mode-notes', !isTopic);
-  }
-
-  const labelText = $('#course-label-text');
-  const courseInput = $('#course');
-  if (isTopic) {
-    if (labelText) labelText.textContent = 'Topic to study';
-    if (courseInput) courseInput.placeholder = 'e.g. Computer Science or Operating Systems';
-    const consent = $('#consent');
-    if (consent) consent.checked = true;
-  } else {
-    if (labelText) labelText.textContent = 'Course name';
-    if (courseInput) courseInput.placeholder = 'e.g. Introduction to Computer Science';
-  }
-  updateHeader();
-}
-
-function setSessionMode(mode) {
-  state.sessionMode = mode === 'shared' ? 'shared' : 'solo';
-  const isShared = state.sessionMode === 'shared';
-
-  $('#session-solo-btn')?.classList.toggle('active', !isShared);
-  $('#session-shared-btn')?.classList.toggle('active', isShared);
-
-  const countSelect = $('#question-count-select');
-  if (countSelect) {
-    if (isShared && Number(countSelect.value) < 30) {
-      countSelect.value = '35';
-    } else if (!isShared && Number(countSelect.value) >= 30) {
-      countSelect.value = '10';
-    }
-  }
-
-  const sharedBox = $('#shared-room-controls');
-  if (sharedBox) sharedBox.hidden = !isShared;
-}
-
-function makeChip(file, index) {
-  const chip = document.createElement('div');
-  chip.className = 'file-chip';
-  const name = document.createElement('span');
-  name.textContent = file.name;
-  const remove = document.createElement('button');
-  remove.type = 'button';
-  remove.setAttribute('aria-label', `Remove ${file.name}`);
-  remove.textContent = '×';
-  remove.addEventListener('click', () => {
-    state.files.splice(index, 1);
-    renderFiles();
-    setStatus(state.files.length ? `${state.files.length} file${state.files.length === 1 ? '' : 's'} ready.` : '', false);
-  });
-  chip.append(name, remove);
-  return chip;
-}
-
-function renderFiles() {
-  if ($('#file-chips')) $('#file-chips').replaceChildren(...state.files.map(makeChip));
-}
-
-function addFiles(files) {
-  const incoming = [...files];
-  if (!incoming.length) return;
-  const permitted = incoming.filter(isPermittedFile);
-  const remaining = Math.max(0, MAX_FILES - state.files.length);
-  const toAdd = permitted.slice(0, remaining);
-  state.files.push(...toAdd);
-  renderFiles();
-
-  if (permitted.length !== incoming.length) {
-    const oversized = incoming.some(f => f && f.size > MAX_FILE_SIZE);
-    setStatus(
-      oversized
-        ? 'One or more files exceeded 25 MB. Supported formats: PDF, DOC, DOCX, JPG, PNG, WEBP, TXT, MD, CSV, or RTF (up to 25 MB each).'
-        : 'Some files were skipped. Supported formats: PDF, DOC, DOCX, JPG, PNG, WEBP, TXT, MD, CSV, or RTF (up to 25 MB each).',
-      true
-    );
-  } else if (incoming.length > remaining) {
-    setStatus(`Added ${toAdd.length} file(s). Maximum is ${MAX_FILES} files.`, false);
-  } else {
-    setStatus(`${state.files.length} file${state.files.length === 1 ? '' : 's'} ready.`, false);
+function saveBest(gameId, score) {
+  if ((bestScores[gameId] || 0) < score) {
+    bestScores[gameId] = score;
+    try { localStorage.setItem(BEST_SCORES_KEY, JSON.stringify(bestScores)); } catch (_) {}
   }
 }
 
-function createSubheadingCard(section) {
-  const card = document.createElement('article');
-  card.className = 'content-card subheading-card';
-
-  const heading = document.createElement('h3');
-  heading.textContent = section.subheading;
-
-  const list = document.createElement('ul');
-  list.className = 'sub-items-list';
-
-  const validItems = Array.isArray(section.items)
-    ? section.items.filter(item => item && item.label && item.detail)
-    : [];
-
-  validItems.forEach(item => {
-    const li = document.createElement('li');
-    const strong = document.createElement('strong');
-    strong.textContent = item.label;
-    const text = document.createElement('span');
-    text.textContent = item.detail;
-    li.append(strong, text);
-    list.append(li);
-  });
-
-  card.append(heading, list);
-  return card;
+function getAudioCtx() {
+  if (!audioCtx) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (Ctx) audioCtx = new Ctx();
+  }
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
+  return audioCtx;
 }
 
-function renderSubheadingSections(sections) {
-  const wrap = $('#indepth-sections');
-  if (!wrap) return;
-
-  const validSections = Array.isArray(sections)
-    ? sections.filter(sec => sec && sec.subheading && Array.isArray(sec.items) && sec.items.some(i => i && i.label && i.detail))
-    : [];
-
-  if (!validSections.length) {
-    wrap.replaceChildren();
-    wrap.hidden = true;
-    return;
-  }
-
-  wrap.replaceChildren(...validSections.map(createSubheadingCard));
-  wrap.hidden = false;
+function tone(freq, startOffset, duration, type = 'triangle', volume = 0.24) {
+  const ctx = getAudioCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime + startOffset;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, now);
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.linearRampToValueAtTime(volume, now + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + duration + 0.02);
 }
 
-function renderEndNotes(endNotes) {
-  const card = $('#end-notes-card');
-  const list = $('#end-notes-list');
-  if (!card || !list) return;
-
-  const validNotes = Array.isArray(endNotes)
-    ? endNotes.filter(note => note && note.label && note.detail)
-    : [];
-
-  if (!validNotes.length) {
-    list.replaceChildren();
-    card.hidden = true;
-    return;
-  }
-
-  list.replaceChildren(
-    ...validNotes.map(note => {
-      const li = document.createElement('li');
-      const strong = document.createElement('strong');
-      strong.textContent = note.label;
-      const text = document.createElement('span');
-      text.textContent = note.detail;
-      li.append(strong, text);
-      return li;
-    })
-  );
-  card.hidden = false;
-}
-
-function syncChatVisibility() {
-  const chatBtn = $('#open-chat-room-btn');
-  const drawer = $('#chat-drawer');
-  const hasRoom = Boolean(state.roomCode);
-  const quizRunning = state.quizActive && !state.quizCompleted;
-
-  if (chatBtn) {
-    chatBtn.hidden = !hasRoom || quizRunning;
-  }
-  if (drawer && (!hasRoom || quizRunning)) {
-    drawer.hidden = true;
-    drawer.classList.remove('fullscreen');
-  }
-}
-
-function syncSharedQuizLockUI() {
-  const isShared = Boolean(state.roomCode);
-  const untimedOpt = $('.solo-timer-option');
-  const timerSelect = $('#timer-select');
-  const lockBanner = $('#shared-quiz-lock');
-  const quizStage = $('#quiz-stage');
-  const footerActions = $('.quiz-footer-actions');
-  const startBtn = $('#start-timed-quiz-btn');
-
-  if (untimedOpt) {
-    untimedOpt.hidden = isShared;
-    untimedOpt.disabled = isShared;
-  }
-  if (isShared && timerSelect && !timerSelect.value) {
-    timerSelect.value = '300';
-  }
-
-  const locked = !state.quizActive && !state.quizCompleted;
-  if (lockBanner) lockBanner.hidden = !locked;
-  if (quizStage) quizStage.hidden = locked;
-  if (footerActions) footerActions.hidden = locked;
-
-  if (startBtn) {
-    startBtn.hidden = isShared && state.quizActive && !state.quizCompleted;
-    startBtn.textContent = state.quizActive ? 'Restart / start timer' : 'Start quiz';
-  }
-
-  syncChatVisibility();
-}
-
-function renderChatMessages() {
-  const container = $('#chat-messages');
-  if (!container) return;
-
-  if (!state.chatMessages.length) {
-    const empty = document.createElement('p');
-    empty.className = 'source-note';
-    empty.textContent = 'No messages yet. Say hello to your study group!';
-    container.replaceChildren(empty);
-    return;
-  }
-
-  container.replaceChildren(
-    ...state.chatMessages.map(msg => {
-      const box = document.createElement('div');
-      box.className = 'chat-msg';
-      const sender = document.createElement('strong');
-      sender.textContent = msg.sender_name || 'Student';
-      const text = document.createElement('span');
-      text.textContent = msg.message_text || '';
-      box.append(sender, text);
-      return box;
-    })
-  );
-  container.scrollTop = container.scrollHeight;
-}
-
-function disconnectChatSocket() {
-  if (chatSocket) {
-    try { chatSocket.close(); } catch (_) {}
-    chatSocket = null;
-  }
-}
-
-function connectChatSocket() {
-  disconnectChatSocket();
-  if (!state.roomCode) return;
-
-  const label = $('#chat-room-label');
-  if (label) label.textContent = `· ${state.roomCode}`;
-
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const name = ($('#participant-name')?.value || state.participantName || 'Student').trim();
-  const wsUrl = `${proto}//${window.location.host}/ws?room=${encodeURIComponent(state.roomCode)}&name=${encodeURIComponent(name)}`;
-
+function playBeep(type, combo = 1) {
+  if (muted) return;
   try {
-    chatSocket = new WebSocket(wsUrl);
-    chatSocket.addEventListener('message', event => {
-      try {
-        const data = JSON.parse(event.data);
-        if (data?.type === 'history' && Array.isArray(data.messages)) {
-          state.chatMessages = data.messages;
-          renderChatMessages();
-        } else if (data?.type === 'chat_message' && data.message) {
-          state.chatMessages.push(data.message);
-          renderChatMessages();
-        }
-      } catch (_) {}
-    });
+    if (type === 'win') {
+      const pitchBoost = Math.min(combo - 1, 6) * 35;
+      tone(523.25 + pitchBoost, 0, 0.09, 'triangle', 0.26);
+      tone(659.25 + pitchBoost, 0.07, 0.09, 'triangle', 0.26);
+      tone(783.99 + pitchBoost, 0.14, 0.16, 'triangle', 0.28);
+    } else {
+      tone(220, 0, 0.14, 'sawtooth', 0.24);
+      tone(146.83, 0.11, 0.22, 'sawtooth', 0.24);
+    }
   } catch (_) {}
 }
 
-function switchTab(tab) {
-  document.querySelectorAll('.tab').forEach(button => button.classList.toggle('active', button.dataset.tab === tab));
-  document.querySelectorAll('.panel').forEach(panel => panel.classList.toggle('active', panel.dataset.panel === tab));
-
-  if (tab === 'quiz') {
-    syncSharedQuizLockUI();
+function clearGameTimer() {
+  if (activeTimer) {
+    clearInterval(activeTimer);
+    activeTimer = null;
   }
 }
 
-function stopQuizTimer() {
-  if (timerIntervalId) {
-    clearInterval(timerIntervalId);
-    timerIntervalId = null;
+function shuffle(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
   }
+  return copy;
 }
 
-function formatClock(seconds) {
-  const safe = Math.max(0, Number(seconds) || 0);
-  const mins = Math.floor(safe / 60);
-  const secs = safe % 60;
-  return `${mins}:${String(secs).padStart(2, '0')}`;
+function buildPairs(pack) {
+  const pairs = [];
+  (pack?.keyTerms || []).forEach(t => {
+    if (t?.term && t?.definition) pairs.push({ prompt: t.term, answer: t.definition });
+  });
+  (pack?.flashcards || []).forEach(c => {
+    if (c?.question && c?.answer) pairs.push({ prompt: c.question, answer: c.answer });
+  });
+  while (pairs.length > 0 && pairs.length < 10) {
+    pairs.push(pairs[pairs.length % Math.min(pairs.length, 4)]);
+  }
+  return shuffle(pairs);
 }
 
-function renderTimerDisplay() {
-  const el = $('#quiz-timer');
-  if (!el) return;
-  if (!state.timerSeconds || state.timeRemaining === null) {
-    el.textContent = 'Untimed';
-    el.classList.remove('urgent');
-    return;
-  }
-  el.textContent = `⏱ ${formatClock(state.timeRemaining)}`;
-  el.classList.toggle('urgent', state.timeRemaining <= 30);
-}
+export function mountFlashcardArcade(containerSelector, getPack) {
+  const host = document.querySelector(containerSelector);
+  if (!host) return;
 
-async function autoSubmitOnTimeout() {
-  stopQuizTimer();
-  state.timeRemaining = 0;
-  renderTimerDisplay();
-  finishQuiz('Time is up! Your quiz has been submitted.');
-}
+  function renderHub() {
+    clearGameTimer();
+    host.innerHTML = `
+      <div class="arcade-wrap">
+        <div class="arcade-top">
+          <div class="arcade-title-group">
+            <h3>🕹️ Study Minigames</h3>
+            <p>Pick a word or recall minigame to drill your terms &amp; flashcards fast.</p>
+          </div>
+          <div class="arcade-controls">
+            <button type="button" class="arcade-pill-btn" id="arcade-mute-btn">${muted ? '🔇 Muted' : '🔊 Sound On'}</button>
+          </div>
+        </div>
+        <div class="arcade-grid">
+          ${GAMES.map(g => `
+            <button type="button" class="game-tile" style="--accent:${g.accent}" data-game="${g.id}">
+              <span class="game-badge">${g.icon}</span>
+              <span class="game-tile-name">${g.name}</span>
+              <span class="game-tile-sub">${g.sub}</span>
+              <span class="game-tile-best">Best: ${bestScores[g.id] || 0}</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    `;
 
-function startQuizTimer(seconds) {
-  stopQuizTimer();
-  const parsed = Number(seconds);
-  if (!parsed || parsed <= 0) {
-    state.timerSeconds = null;
-    state.timeRemaining = null;
-    renderTimerDisplay();
-    return;
-  }
-  state.timerSeconds = parsed;
-  if (state.timeRemaining === null || state.timeRemaining <= 0) {
-    state.timeRemaining = parsed;
-  }
-  if (!state.quizStartedAt) state.quizStartedAt = Date.now();
-  renderTimerDisplay();
+    host.querySelector('#arcade-mute-btn')?.addEventListener('click', () => {
+      muted = !muted;
+      if (!muted) playBeep('win', 1);
+      renderHub();
+    });
 
-  timerIntervalId = setInterval(() => {
-    state.timeRemaining -= 1;
-    renderTimerDisplay();
-    if (state.timeRemaining <= 0) {
-      autoSubmitOnTimeout();
-    }
-  }, 1000);
-}
-
-function startFreshQuiz(seconds = null) {
-  stopQuizTimer();
-  const chosenSeconds = seconds !== null ? Number(seconds) : Number($('#timer-select')?.value || 0);
-  if (state.roomCode && (!chosenSeconds || chosenSeconds <= 0)) {
-    setScoreStatus('Select a timer before starting a shared-room quiz.', true);
-    return;
-  }
-
-  state.activeQuiz = 0;
-  state.score = 0;
-  state.answered = false;
-  state.quizActive = true;
-  state.quizCompleted = false;
-  state.scoreSubmitted = false;
-  state.quizAnswers = {};
-  state.quizStartedAt = Date.now();
-
-  if (chosenSeconds > 0) {
-    state.timerSeconds = chosenSeconds;
-    state.timeRemaining = chosenSeconds;
-    startQuizTimer(chosenSeconds);
-  } else {
-    state.timerSeconds = null;
-    state.timeRemaining = null;
-    renderTimerDisplay();
-  }
-
-  setScoreStatus('', false);
-  syncSharedQuizLockUI();
-  renderQuiz();
-}
-
-async function finishQuiz(reasonMessage = 'Quiz completed!') {
-  stopQuizTimer();
-  state.quizActive = false;
-  state.quizCompleted = true;
-  syncSharedQuizLockUI();
-
-  const quiz = state.pack?.quiz || [];
-  const total = quiz.length;
-
-  $('#quiz-count').textContent = `Completed (${total} questions)`;
-  $('#quiz-score').textContent = `${state.score} / ${total} correct`;
-  $('#quiz-question').textContent = `${reasonMessage} You scored ${state.score} out of ${total}.`;
-  $('#quiz-options').replaceChildren();
-  $('#toggle-explanation').hidden = true;
-  $('#quiz-explanation').hidden = true;
-
-  const prevBtn = $('#prev-question');
-  if (prevBtn) prevBtn.disabled = true;
-
-  const nextBtn = $('#next-question');
-  if (nextBtn) {
-    nextBtn.textContent = 'Restart quiz';
-    nextBtn.disabled = Boolean(state.roomCode);
-  }
-
-  if (state.roomCode && !state.scoreSubmitted) {
-    const name = ($('#participant-name')?.value || state.participantName || '').trim();
-    if (name) {
-      try {
-        await submitQuizScore(name);
-        $('#quiz-feedback').textContent = `Score automatically posted to room ${state.roomCode} as ${name}.`;
-        return;
-      } catch (err) {
-        $('#quiz-feedback').textContent = `Finished! Enter your name and tap "Post score to room" (${err.message}).`;
-        return;
-      }
-    }
-  }
-
-  $('#quiz-feedback').textContent = state.roomCode
-    ? 'Enter your name and tap "Post score to room" to add your result to the room leaderboard.'
-    : 'Create or join a shared room under "Save & share" to post your score to a group leaderboard.';
-}
-
-function renderLeaderboard() {
-  const list = $('#leaderboard-list');
-  if (!list) return;
-  if (!state.scores.length) {
-    const empty = document.createElement('li');
-    empty.textContent = 'No scores posted yet.';
-    list.replaceChildren(empty);
-    return;
-  }
-  list.replaceChildren(
-    ...state.scores.map((row, idx) => {
-      const li = document.createElement('li');
-      const timeText = row.elapsed_seconds != null ? ` · ${formatClock(row.elapsed_seconds)}` : '';
-      li.textContent = `#${idx + 1} ${row.participant_name} — ${row.score}/${row.total_questions}${timeText}`;
-      return li;
-    })
-  );
-}
-
-function getShareUrl(code) {
-  const url = new URL(window.location.href);
-  url.searchParams.set('room', code);
-  return url.toString();
-}
-
-async function openShareOptions(code) {
-  const shareUrl = getShareUrl(code);
-  const shareText = `Join my Exam Sprint study room (${state.pack?.title || 'Quiz'}) with code ${code}: ${shareUrl}`;
-
-  if (navigator.share) {
-    try {
-      await navigator.share({
-        title: `Exam Sprint Room ${code}`,
-        text: shareText,
-        url: shareUrl
+    host.querySelectorAll('.game-tile').forEach(btn => {
+      btn.addEventListener('click', () => {
+        getAudioCtx();
+        startGame(btn.dataset.game);
       });
-      return 'Shared via your device share menu.';
-    } catch (err) {
-      if (err?.name === 'AbortError') return `Room code ${code} ready (share sheet closed).`;
-    }
-  }
-
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(shareText);
-      return `Room code ${code} and invite link copied to clipboard!`;
-    } catch (_) {}
-  }
-
-  return `Room code: ${code} — Link: ${shareUrl}`;
-}
-
-async function shareCurrentPack() {
-  if (!state.pack) throw new Error('Generate or open a study pack first.');
-  const res = await fetch('/api/shared-packs', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pack: state.pack })
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Could not create share code.');
-
-  state.roomCode = data.code;
-  if ($('#room-code-display')) $('#room-code-display').textContent = data.code;
-  connectChatSocket();
-  syncSharedQuizLockUI();
-  await refreshLeaderboard();
-  return openShareOptions(data.code);
-}
-
-async function joinSharedRoom(codeInput, nameInput) {
-  clearAllWarnings();
-  const code = String(codeInput || '').trim().toUpperCase();
-  const name = String(nameInput || '').trim();
-  if (!code) throw new Error('Enter a room code (e.g. ABC-123).');
-  if (!name) throw new Error('Enter your name so the group knows who is playing.');
-
-  const res = await fetch(`/api/shared-packs/${encodeURIComponent(code)}`);
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Could not join shared room.');
-
-  state.roomCode = data.code;
-  state.participantName = name;
-  state.scores = Array.isArray(data.scores) ? data.scores : [];
-  try { localStorage.setItem(NAME_STORAGE_KEY, name); } catch (_) {}
-
-  if ($('#room-code-display')) $('#room-code-display').textContent = data.code;
-  if ($('#join-room-code')) $('#join-room-code').value = data.code;
-  connectChatSocket();
-  renderLeaderboard();
-  showPack(data.pack, { silent: false });
-}
-
-async function submitQuizScore(explicitName = '') {
-  if (!state.pack) throw new Error('No study pack loaded.');
-  if (!state.roomCode) {
-    throw new Error('Create a share code under "Save & share" or join a room first.');
-  }
-  const name = (explicitName || $('#participant-name')?.value || state.participantName || '').trim();
-  if (!name) {
-    throw new Error('Enter your name before posting your score.');
-  }
-  state.participantName = name;
-  try { localStorage.setItem(NAME_STORAGE_KEY, name); } catch (_) {}
-
-  const totalQuestions = (state.pack.quiz || []).length;
-  if (totalQuestions <= 0) throw new Error('No quiz questions to score.');
-
-  const elapsedSeconds = state.quizStartedAt
-    ? Math.max(1, Math.round((Date.now() - state.quizStartedAt) / 1000))
-    : null;
-
-  const res = await fetch(`/api/shared-packs/${encodeURIComponent(state.roomCode)}/scores`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      participantName: name,
-      score: state.score,
-      totalQuestions,
-      timerSeconds: state.timerSeconds,
-      elapsedSeconds
-    })
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Could not post score.');
-
-  state.scoreSubmitted = true;
-  await refreshLeaderboard();
-  return data.entry;
-}
-
-async function refreshLeaderboard() {
-  if (!state.roomCode) return;
-  const res = await fetch(`/api/shared-packs/${encodeURIComponent(state.roomCode)}`);
-  if (!res.ok) return;
-  const data = await res.json();
-  state.scores = Array.isArray(data.scores) ? data.scores : [];
-  renderLeaderboard();
-}
-
-function showPack(pack, options = {}) {
-  stopQuizTimer();
-  const balancedPack = {
-    ...pack,
-    quiz: balanceQuizOptions(pack.quiz)
-  };
-  state.pack = balancedPack;
-  state.activeCard = 0;
-  state.activeQuiz = 0;
-  state.score = 0;
-  state.answered = false;
-  state.quizActive = false;
-  state.quizCompleted = false;
-  state.scoreSubmitted = false;
-  state.quizAnswers = {};
-  state.timerSeconds = null;
-  state.timeRemaining = null;
-  state.quizStartedAt = null;
-  clearAllWarnings();
-
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(balancedPack));
-  } catch (_) {}
-
-  if ($('#workspace-course')) $('#workspace-course').textContent = balancedPack.title;
-  if ($('#course-summary')) $('#course-summary').textContent = balancedPack.summary;
-  if ($('#source-note')) {
-    $('#source-note').textContent = options.restored
-      ? 'Restored from local storage. Ready for calm offline review.'
-      : 'Structured for clear reading and steady recall.';
-  }
-
-  const terms = $('#key-terms');
-  if (terms) {
-    terms.replaceChildren(
-      ...(balancedPack.keyTerms || []).map(item => {
-        const term = document.createElement('dt');
-        const definition = document.createElement('dd');
-        term.textContent = item.term;
-        definition.textContent = item.definition;
-        return [term, definition];
-      }).flat()
-    );
-  }
-
-  renderSubheadingSections(balancedPack.sections);
-  renderEndNotes(balancedPack.endNotes);
-  renderTimerDisplay();
-  syncSharedQuizLockUI();
-
-  if ($('#workspace')) $('#workspace').hidden = false;
-  if ($('#setup-card')) $('#setup-card').hidden = true;
-  renderFlashcard();
-  renderQuiz();
-  switchTab('summary');
-  if (!options.silent && $('#workspace')) $('#workspace').scrollIntoView({ behavior: 'smooth' });
-}
-
-function hasSavedPack() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return false;
-    const pack = JSON.parse(raw);
-    return Boolean(pack && pack.title && pack.summary && Array.isArray(pack.keyTerms));
-  } catch (_) {
-    return false;
-  }
-}
-
-function restoreSavedPack() {
-  try {
-    const savedName = localStorage.getItem(NAME_STORAGE_KEY);
-    if (savedName) {
-      state.participantName = savedName;
-      if ($('#participant-name')) $('#participant-name').value = savedName;
-    }
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return false;
-    const pack = JSON.parse(raw);
-    if (pack && pack.title && pack.summary && Array.isArray(pack.keyTerms)) {
-      showPack(pack, { restored: true, silent: true });
-      return true;
-    }
-  } catch (_) {}
-  return false;
-}
-
-function renderFlashcard() {
-  const cards = state.pack?.flashcards || [];
-  if (!cards.length) {
-    $('#card-counter').textContent = 'No flashcards available';
-    $('#card-progress').textContent = '0 / 0';
-    $('#card-question').textContent = 'The material did not contain enough concepts for flashcards.';
-    $('#card-answer').textContent = 'Try another topic or clearer notes.';
-    $('#flashcard').disabled = true;
-    $('#review-card').disabled = true;
-    $('#got-card').disabled = true;
-    return;
-  }
-  const card = cards[state.activeCard];
-  $('#card-counter').textContent = `Card ${state.activeCard + 1}`;
-  $('#card-progress').textContent = `${state.activeCard + 1} / ${cards.length}`;
-  $('#card-question').textContent = card.question;
-  $('#card-answer').textContent = card.answer;
-  $('#flashcard').disabled = false;
-  $('#review-card').disabled = false;
-  $('#got-card').disabled = false;
-  $('#flashcard').classList.remove('flipped');
-}
-
-function advanceCard() {
-  if (!state.pack?.flashcards?.length) return;
-  state.activeCard = (state.activeCard + 1) % state.pack.flashcards.length;
-  renderFlashcard();
-}
-
-function renderQuiz() {
-  const quiz = state.pack?.quiz || [];
-  if (!quiz.length) {
-    $('#quiz-count').textContent = 'No practice questions available';
-    $('#quiz-score').textContent = '0 correct';
-    $('#quiz-question').textContent = 'The material did not contain enough content to build a quiz.';
-    $('#quiz-options').replaceChildren();
-    $('#quiz-feedback').textContent = 'Try another topic and generate a new study pack.';
-    $('#toggle-explanation').hidden = true;
-    $('#quiz-explanation').hidden = true;
-    $('#next-question').disabled = true;
-    if ($('#prev-question')) $('#prev-question').disabled = true;
-    return;
-  }
-
-  if (state.quizCompleted) {
-    finishQuiz('Quiz completed!');
-    return;
-  }
-
-  const item = quiz[state.activeQuiz];
-  const isLast = state.activeQuiz === quiz.length - 1;
-  state.answered = false;
-
-  const prevBtn = $('#prev-question');
-  if (prevBtn) prevBtn.disabled = state.activeQuiz === 0;
-
-  const nextBtn = $('#next-question');
-  if (nextBtn) {
-    nextBtn.disabled = false;
-    nextBtn.textContent = isLast ? 'Finish quiz ✓' : 'Next question →';
-  }
-
-  $('#quiz-count').textContent = `Question ${state.activeQuiz + 1} of ${quiz.length}`;
-  $('#quiz-score').textContent = `${state.score} correct`;
-  $('#quiz-question').textContent = item.question;
-  $('#quiz-feedback').textContent = '';
-  $('#toggle-explanation').hidden = true;
-  $('#toggle-explanation').textContent = 'Show explanation';
-  $('#quiz-explanation').hidden = true;
-  $('#quiz-explanation').textContent = item.explanation;
-
-  const options = $('#quiz-options');
-  options.replaceChildren(
-    ...item.options.map((option, index) => {
-      const label = document.createElement('label');
-      label.className = 'option';
-      const radio = document.createElement('input');
-      radio.type = 'radio';
-      radio.name = 'quiz-option';
-      radio.value = String(index);
-      const text = document.createElement('span');
-      text.textContent = option;
-      radio.addEventListener('change', () => gradeQuiz(index));
-      label.append(radio, text);
-      return label;
-    })
-  );
-
-  const savedChoice = state.quizAnswers[state.activeQuiz];
-  if (savedChoice !== undefined) {
-    state.answered = true;
-    const labels = [...options.querySelectorAll('.option')];
-    labels.forEach((label, optionIndex) => {
-      const radio = label.querySelector('input');
-      radio.disabled = true;
-      if (optionIndex === savedChoice) radio.checked = true;
-      if (optionIndex === item.correctIndex) label.classList.add('correct');
-      if (optionIndex === savedChoice && savedChoice !== item.correctIndex) label.classList.add('incorrect');
     });
-    $('#quiz-feedback').textContent = savedChoice === item.correctIndex
-      ? 'Correct — steady progress.'
-      : 'Not quite. Read the note below and continue.';
-    $('#toggle-explanation').hidden = false;
-  }
-}
-
-function gradeQuiz(index) {
-  if (state.answered || state.quizCompleted) return;
-  state.answered = true;
-  state.quizAnswers[state.activeQuiz] = index;
-  const item = state.pack.quiz[state.activeQuiz];
-  const labels = [...$('#quiz-options').querySelectorAll('.option')];
-  labels.forEach((label, optionIndex) => {
-    const radio = label.querySelector('input');
-    radio.disabled = true;
-    if (optionIndex === item.correctIndex) label.classList.add('correct');
-    if (optionIndex === index && index !== item.correctIndex) label.classList.add('incorrect');
-  });
-  const correct = index === item.correctIndex;
-  if (correct) state.score += 1;
-  $('#quiz-score').textContent = `${state.score} correct`;
-  $('#quiz-feedback').textContent = correct ? 'Correct — steady progress.' : 'Not quite. Read the note below and continue.';
-  $('#toggle-explanation').hidden = false;
-}
-
-function showOfflineMessage() {
-  clearAllWarnings();
-  const savedHint = hasSavedPack()
-    ? ' Your previously saved pack is still stored on this device if you want to review it.'
-    : '';
-  setStatus(`Your internet connection is off. Check your network and try again.${savedHint}`, true);
-}
-
-async function submitPack(event) {
-  event.preventDefault();
-  clearAllWarnings();
-
-  const courseOrTopic = $('#course').value.trim();
-  if (courseOrTopic.length < 2) {
-    return setStatus(
-      state.mode === 'topic' ? 'Enter a topic to study (at least 2 characters).' : 'Enter your course name.',
-      true
-    );
-  }
-  if (state.mode === 'notes' && !state.files.length && !$('#pasted-notes').value.trim()) {
-    return setStatus('Add a note, image, PDF, text file, or paste your notes.', true);
-  }
-  if (!$('#consent').checked) {
-    return setStatus('Confirm that you have permission to upload these materials.', true);
   }
 
-  if (!navigator.onLine) {
-    return showOfflineMessage();
-  }
+  function startGame(gameId) {
+    const pack = getPack();
+    const pairs = buildPairs(pack);
+    if (!pairs.length) {
+      host.innerHTML = `<div class="arcade-wrap"><p>Generate a study pack first to play minigames.</p></div>`;
+      return;
+    }
 
-  $('#loading').hidden = false;
-  $('#submit').disabled = true;
+    let score = 0;
+    let combo = 0;
+    let lives = gameId === 'sudden' ? 1 : 3;
+    const totalTime = gameId === 'match' ? 60 : 45;
+    const maxCap = totalTime + 20;
+    let timeLeft = totalTime;
 
-  const requestedCount = Number($('#question-count-select')?.value || (state.sessionMode === 'shared' ? 35 : 10));
+    function syncTimerUI() {
+      const fill = host.querySelector('#arcade-timer-fill');
+      const label = host.querySelector('#arcade-time-label');
+      if (fill) {
+        const pct = Math.max(0, Math.min(100, (timeLeft / totalTime) * 100));
+        fill.style.width = `${pct}%`;
+        fill.classList.toggle('danger', timeLeft <= 10);
+      }
+      if (label) label.textContent = `${Math.max(0, timeLeft)}s`;
+    }
 
-  const data = new FormData();
-  data.set('mode', state.mode);
-  data.set('studyDepth', state.studyDepth);
-  data.set('sessionMode', state.sessionMode);
-  data.set('questionCount', String(requestedCount));
-  data.set('course', courseOrTopic);
-  const context = $('#topic-context')?.value?.trim();
-  if (context) data.set('topicContext', context);
-  data.set('examDate', $('#exam-date').value);
-  data.set('examType', $('#exam-type').value);
-  data.set('pastedNotes', state.mode === 'notes' ? $('#pasted-notes').value.trim() : '');
-  data.set('consent', 'true');
-  if (state.mode === 'notes') {
-    state.files.forEach(file => data.append('files', file, file.name));
-  }
+    function endRun(title) {
+      clearGameTimer();
+      saveBest(gameId, score);
+      host.innerHTML = `
+        <div class="arcade-wrap">
+          <div class="arena-box" style="text-align:center">
+            <h3>${title}</h3>
+            <p>Final Score: <strong>${score}</strong> · Best: <strong>${bestScores[gameId] || 0}</strong></p>
+            <div style="display:flex;gap:0.6rem;justify-content:center;margin-top:0.8rem">
+              <button type="button" class="arcade-pill-btn" id="replay-game-btn">Play Again</button>
+              <button type="button" class="arcade-pill-btn" id="back-hub-btn">All Minigames</button>
+            </div>
+          </div>
+        </div>
+      `;
+      host.querySelector('#replay-game-btn')?.addEventListener('click', () => startGame(gameId));
+      host.querySelector('#back-hub-btn')?.addEventListener('click', renderHub);
+    }
 
-  try {
-    const response = await fetch('/api/study-pack', { method: 'POST', body: data });
-    const rawText = await response.text();
-    let body = {};
-    if (rawText) {
-      try {
-        body = JSON.parse(rawText);
-      } catch (_) {
-        if (!response.ok) {
-          throw new Error('Your internet connection is off or unstable. Check your network and try again.');
+    function tickTimer(onExpire) {
+      clearGameTimer();
+      syncTimerUI();
+      activeTimer = setInterval(() => {
+        timeLeft -= 1;
+        syncTimerUI();
+        if (timeLeft <= 0) {
+          clearGameTimer();
+          onExpire();
         }
-        throw new Error('Received an invalid response from the server. Please try again.');
+      }, 1000);
+    }
+
+    function hudHtml() {
+      return `
+        <div class="hud-bar">
+          <button type="button" class="arcade-pill-btn" id="exit-game-btn">← Minigames</button>
+          <div class="hud-stats">
+            <span>Score: <strong id="hud-score">${score}</strong></span>
+            <span>🔥 <strong id="hud-combo">${combo}x</strong></span>
+            <span>${'❤️'.repeat(Math.max(0, lives)) || '💀'}</span>
+            <span id="arcade-time-label">${timeLeft}s</span>
+          </div>
+        </div>
+        <div class="timer-track"><div class="timer-fill" id="arcade-timer-fill"></div></div>
+      `;
+    }
+
+    function award(ok, msg, arenaEl) {
+      let bonusNote = '';
+      if (ok) {
+        combo += 1;
+        score += 100 * Math.max(1, combo);
+        timeLeft = Math.min(maxCap, timeLeft + 10);
+        syncTimerUI();
+        bonusNote = ' (+10s)';
+        playBeep('win', combo);
+        arenaEl?.classList.remove('flash-bad');
+        arenaEl?.classList.add('flash-ok');
+      } else {
+        combo = 0;
+        lives -= 1;
+        playBeep('lose');
+        arenaEl?.classList.remove('flash-ok');
+        arenaEl?.classList.add('flash-bad');
+      }
+      saveBest(gameId, score);
+      const fb = host.querySelector('#arcade-feedback');
+      if (fb) fb.textContent = `${msg}${bonusNote}`;
+      if (lives <= 0) {
+        setTimeout(() => endRun('Game Over!'), 450);
+        return true;
+      }
+      return false;
+    }
+
+    if (gameId === 'match') {
+      const sample = pairs.slice(0, 10);
+      const lefts = shuffle(sample.map((p, idx) => ({ id: idx, text: p.prompt })));
+      const rights = shuffle(sample.map((p, idx) => ({ id: idx, text: p.answer })));
+      let pickedLeft = null;
+      let matchedCount = 0;
+
+      host.innerHTML = `
+        <div class="arcade-wrap">
+          <div class="arena-box" id="game-arena">
+            ${hudHtml()}
+            <div class="match-grid">
+              <div style="display:flex;flex-direction:column;gap:0.5rem" id="match-left">
+                ${lefts.map(item => `<button type="button" class="match-btn" data-id="${item.id}">${item.text}</button>`).join('')}
+              </div>
+              <div style="display:flex;flex-direction:column;gap:0.5rem" id="match-right">
+                ${rights.map(item => `<button type="button" class="match-btn" data-id="${item.id}">${item.text}</button>`).join('')}
+              </div>
+            </div>
+            <div class="arcade-feedback" id="arcade-feedback">Tap a prompt on the left, then its match on the right.</div>
+          </div>
+        </div>
+      `;
+
+      host.querySelector('#exit-game-btn')?.addEventListener('click', renderHub);
+      tickTimer(() => endRun("Time's Up!"));
+
+      const arena = host.querySelector('#game-arena');
+      host.querySelectorAll('#match-left .match-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          host.querySelectorAll('#match-left .match-btn').forEach(b => b.classList.remove('selected'));
+          btn.classList.add('selected');
+          pickedLeft = Number(btn.dataset.id);
+        });
+      });
+
+      host.querySelectorAll('#match-right .match-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (pickedLeft === null) return;
+          const rightId = Number(btn.dataset.id);
+          const leftBtn = host.querySelector(`#match-left .match-btn[data-id="${pickedLeft}"]`);
+          if (pickedLeft === rightId) {
+            leftBtn?.classList.remove('selected');
+            leftBtn?.classList.add('matched');
+            btn.classList.add('matched');
+            matchedCount += 1;
+            pickedLeft = null;
+            const ended = award(true, `Matched! (${matchedCount}/${sample.length})`, arena);
+            if (!ended && matchedCount === sample.length) endRun('Board Cleared! 🎉');
+          } else {
+            leftBtn?.classList.remove('selected');
+            pickedLeft = null;
+            award(false, 'Mismatch! Try another pair.', arena);
+          }
+          if (host.querySelector('#hud-score')) {
+            host.querySelector('#hud-score').textContent = score;
+            host.querySelector('#hud-combo').textContent = `${combo}x`;
+          }
+        });
+      });
+      return;
+    }
+
+    const deck = shuffle(pairs);
+    let step = 0;
+    tickTimer(() => endRun("Time's Up!"));
+
+    function renderRound() {
+      const current = deck[step % deck.length];
+      const isTrueStatement = Math.random() < 0.5;
+      const decoys = deck.filter(item => item !== current);
+      const decoy = decoys.length
+        ? decoys[Math.floor(Math.random() * decoys.length)]
+        : current;
+      const shownAnswer = isTrueStatement ? current.answer : decoy.answer;
+
+      host.innerHTML = `
+        <div class="arcade-wrap">
+          <div class="arena-box" id="game-arena">
+            ${hudHtml()}
+            <div id="round-body"></div>
+            <div class="arcade-feedback" id="arcade-feedback"></div>
+          </div>
+        </div>
+      `;
+
+      host.querySelector('#exit-game-btn')?.addEventListener('click', renderHub);
+      syncTimerUI();
+      const arena = host.querySelector('#game-arena');
+      const body = host.querySelector('#round-body');
+
+      if (gameId === 'blitz' || gameId === 'sudden') {
+        body.innerHTML = `
+          <div class="blitz-card">
+            <div style="font-size:0.85rem;opacity:0.75">Prompt: <strong>${current.prompt}</strong></div>
+            <div style="font-size:1.05rem;margin-top:0.4rem">"${shownAnswer}"</div>
+          </div>
+          <div class="blitz-actions">
+            <button type="button" class="smash-true" data-val="true">TRUE</button>
+            <button type="button" class="smash-false" data-val="false">FALSE</button>
+          </div>
+        `;
+        body.querySelectorAll('button').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const guess = btn.dataset.val === 'true';
+            const ok = guess === isTrueStatement;
+            step += 1;
+            const ended = award(ok, ok ? 'Spot on!' : `Actually ${isTrueStatement ? 'TRUE' : 'FALSE'}!`, arena);
+            if (!ended) setTimeout(renderRound, 320);
+          });
+        });
+      } else if (gameId === 'fill') {
+        const choices = shuffle([current, ...shuffle(decoys).slice(0, 3)]);
+        body.innerHTML = `
+          <div class="fill-card">
+            <p style="margin:0 0 0.4rem;opacity:0.8">Match the right prompt to this clue:</p>
+            <strong>${current.answer}</strong>
+          </div>
+          <div class="chip-row">
+            ${choices.map(c => `<button type="button" class="choice-chip" data-ans="${encodeURIComponent(c.prompt)}">${c.prompt}</button>`).join('')}
+          </div>
+        `;
+        body.querySelectorAll('.choice-chip').forEach(chip => {
+          chip.addEventListener('click', () => {
+            const picked = decodeURIComponent(chip.dataset.ans);
+            const ok = picked === current.prompt;
+            step += 1;
+            const ended = award(ok, ok ? 'Locked in!' : `Answer: ${current.prompt}`, arena);
+            if (!ended) setTimeout(renderRound, 350);
+          });
+        });
+      } else {
+        const cleanWord = current.prompt.replace(/[^a-zA-Z]/g, '').toUpperCase().slice(0, 10) || 'SPRINT';
+        const tiles = shuffle(cleanWord.split('').map((ch, idx) => ({ id: idx, ch })));
+        let built = '';
+        body.innerHTML = `
+          <div class="scramble-card">
+            <p style="margin:0 0 0.4rem;opacity:0.8">Clue: ${current.answer}</p>
+            <div style="font-size:1.25rem;letter-spacing:0.2em;font-weight:800" id="scramble-out">_</div>
+          </div>
+          <div class="letter-pool">
+            ${tiles.map(t => `<button type="button" class="letter-tile" data-ch="${t.ch}">${t.ch}</button>`).join('')}
+          </div>
+        `;
+        body.querySelectorAll('.letter-tile').forEach(tile => {
+          tile.addEventListener('click', () => {
+            tile.classList.add('used');
+            built += tile.dataset.ch;
+            const out = body.querySelector('#scramble-out');
+            if (out) out.textContent = built;
+            if (built.length === cleanWord.length) {
+              const ok = built === cleanWord;
+              step += 1;
+              const ended = award(ok, ok ? `Unscrambled: ${cleanWord}!` : `Word was ${cleanWord}`, arena);
+              if (!ended) setTimeout(renderRound, 450);
+            }
+          });
+        });
       }
     }
-    if (!response.ok) {
-      const serverMsg = body.error || 'Could not create this study pack.';
-      if (/timeout|connect|network|offline|etimedout|econnreset|enotfound/i.test(serverMsg)) {
-        throw new Error('Your internet connection is off or timed out. Check your network and try again.');
-      }
-      throw new Error(serverMsg);
-    }
-    showPack(body);
-  } catch (error) {
-    const msg = error?.message || '';
-    const isNetworkError =
-      !navigator.onLine ||
-      error?.name === 'TypeError' ||
-      /network|failed to fetch|load failed|offline|internet connection|timed out|connect/i.test(msg);
 
-    if (isNetworkError) {
-      showOfflineMessage();
-    } else {
-      setStatus(msg || 'Could not create this study pack. Please try again.', true);
-    }
-  } finally {
-    $('#loading').hidden = true;
-    $('#submit').disabled = false;
+    renderRound();
   }
+
+  renderHub();
 }
-
-function updateOnlineStatus() {
-  const dot = document.querySelector('.status-dot');
-  if (!dot) return;
-  if (navigator.onLine) {
-    dot.innerHTML = '<i></i> Ready';
-    dot.style.color = '';
-  } else {
-    dot.innerHTML = '<i style="background:#d97706"></i> Offline';
-    dot.style.color = 'var(--muted)';
-  }
-}
-
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
-  });
-}
-window.addEventListener('online', updateOnlineStatus);
-window.addEventListener('offline', updateOnlineStatus);
-updateOnlineStatus();
-
-$('#depth-cram-btn')?.addEventListener('click', () => setStudyDepth('cram'));
-$('#depth-indepth-btn')?.addEventListener('click', () => setStudyDepth('indepth'));
-$('#mode-topic-btn')?.addEventListener('click', () => setMode('topic'));
-$('#mode-notes-btn')?.addEventListener('click', () => setMode('notes'));
-$('#session-solo-btn')?.addEventListener('click', () => setSessionMode('solo'));
-$('#session-shared-btn')?.addEventListener('click', () => setSessionMode('shared'));
-
-['#course', '#exam-date', '#exam-type', '#pasted-notes'].forEach(selector => {
-  $(selector)?.addEventListener('input', () => {
-    updateHeader();
-    if (statusEl?.classList.contains('status-error')) setStatus('', false);
-  });
-});
-
-['#participant-name', '#join-room-code'].forEach(selector => {
-  $(selector)?.addEventListener('input', () => {
-    setJoinStatus('', false);
-    setScoreStatus('', false);
-  });
-});
-
-$('#choose-files')?.addEventListener('click', () => fileInput.click());
-$('#snap-notes')?.addEventListener('click', () => cameraInput.click());
-fileInput?.addEventListener('change', () => {
-  addFiles(fileInput.files);
-  fileInput.value = '';
-});
-cameraInput?.addEventListener('change', () => {
-  addFiles(cameraInput.files);
-  cameraInput.value = '';
-});
-
-const dropzone = $('#dropzone');
-if (dropzone) {
-  ['dragenter', 'dragover'].forEach(type =>
-    dropzone.addEventListener(type, event => {
-      event.preventDefault();
-      dropzone.classList.add('dragging');
-    })
-  );
-  ['dragleave', 'drop'].forEach(type =>
-    dropzone.addEventListener(type, event => {
-      event.preventDefault();
-      dropzone.classList.remove('dragging');
-    })
-  );
-  dropzone.addEventListener('drop', event => addFiles(event.dataTransfer.files));
-  dropzone.addEventListener('click', event => {
-    if (event.target.closest('button')) return;
-    fileInput.click();
-  });
-  dropzone.addEventListener('keydown', event => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      fileInput.click();
-    }
-  });
-}
-
-form?.addEventListener('submit', submitPack);
-document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => switchTab(button.dataset.tab)));
-$('#flashcard')?.addEventListener('click', () => $('#flashcard').classList.toggle('flipped'));
-$('#review-card')?.addEventListener('click', advanceCard);
-$('#got-card')?.addEventListener('click', advanceCard);
-
-$('#prev-question')?.addEventListener('click', () => {
-  if (!state.pack?.quiz?.length || state.quizCompleted) return;
-  if (state.activeQuiz > 0) {
-    state.activeQuiz -= 1;
-    renderQuiz();
-  }
-});
-
-$('#next-question')?.addEventListener('click', () => {
-  if (!state.pack?.quiz?.length) return;
-  if (state.quizCompleted) {
-    startFreshQuiz(state.timerSeconds);
-    return;
-  }
-  if (state.activeQuiz < state.pack.quiz.length - 1) {
-    state.activeQuiz += 1;
-    renderQuiz();
-  } else {
-    finishQuiz('Quiz completed!');
-  }
-});
-
-$('#toggle-explanation')?.addEventListener('click', () => {
-  const explanation = $('#quiz-explanation');
-  explanation.hidden = !explanation.hidden;
-  $('#toggle-explanation').textContent = explanation.hidden ? 'Show explanation' : 'Hide explanation';
-});
-
-$('#save-local')?.addEventListener('click', () => {
-  if (!state.pack) return;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.pack));
-  $('#save-status').textContent = 'Saved on this device.';
-});
-
-$('#share-pack-btn')?.addEventListener('click', async () => {
-  const btn = $('#share-pack-btn');
-  if (btn) btn.disabled = true;
-  try {
-    const msg = await shareCurrentPack();
-    $('#save-status').textContent = msg;
-  } catch (err) {
-    $('#save-status').textContent = err.message || 'Could not create share code.';
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-});
-
-$('#join-room-btn')?.addEventListener('click', async () => {
-  try {
-    setJoinStatus('Joining room...', false);
-    await joinSharedRoom($('#join-room-code')?.value, $('#participant-name')?.value);
-    setJoinStatus(`Joined room ${state.roomCode}.`, false);
-  } catch (err) {
-    setJoinStatus(err.message || 'Could not join room.', true);
-  }
-});
-
-$('#start-timed-quiz-btn')?.addEventListener('click', () => {
-  const raw = $('#timer-select')?.value;
-  startFreshQuiz(raw ? Number(raw) : null);
-});
-
-$('#timer-select')?.addEventListener('change', () => {
-  if (state.roomCode && !state.quizActive) return;
-  const raw = $('#timer-select')?.value;
-  startFreshQuiz(raw ? Number(raw) : null);
-});
-
-$('#submit-score-btn')?.addEventListener('click', async () => {
-  try {
-    await submitQuizScore();
-    setScoreStatus(`Score posted to room ${state.roomCode}!`, false);
-  } catch (err) {
-    setScoreStatus(err.message || 'Could not post score.', true);
-  }
-});
-
-$('#refresh-leaderboard-btn')?.addEventListener('click', async () => {
-  await refreshLeaderboard();
-});
-
-$('#open-chat-room-btn')?.addEventListener('click', () => {
-  const drawer = $('#chat-drawer');
-  if (!drawer || !state.roomCode) return;
-  if (state.quizActive && !state.quizCompleted) return;
-  drawer.hidden = false;
-  renderChatMessages();
-  $('#chat-input')?.focus();
-});
-
-$('#close-chat-btn')?.addEventListener('click', () => {
-  const drawer = $('#chat-drawer');
-  if (!drawer) return;
-  drawer.hidden = true;
-  drawer.classList.remove('fullscreen');
-});
-
-$('#chat-fullscreen-btn')?.addEventListener('click', () => {
-  const drawer = $('#chat-drawer');
-  const btn = $('#chat-fullscreen-btn');
-  if (!drawer) return;
-  const isFull = drawer.classList.toggle('fullscreen');
-  if (btn) btn.textContent = isFull ? 'Exit full screen' : 'Full screen';
-});
-
-$('#chat-form')?.addEventListener('submit', event => {
-  event.preventDefault();
-  const input = $('#chat-input');
-  const text = input?.value?.trim();
-  if (!text || !chatSocket || chatSocket.readyState !== 1) return;
-  const sender = ($('#participant-name')?.value || state.participantName || 'Student').trim();
-  chatSocket.send(JSON.stringify({ type: 'chat_message', sender, text }));
-  input.value = '';
-});
-
-$('#print-pack')?.addEventListener('click', () => window.print());
-
-$('#new-pack')?.addEventListener('click', () => {
-  stopQuizTimer();
-  disconnectChatSocket();
-  clearAllWarnings();
-  state.roomCode = null;
-  state.quizActive = false;
-  state.chatMessages = [];
-  syncChatVisibility();
-  $('#workspace').hidden = true;
-  $('#setup-card').hidden = false;
-  state.files = [];
-  renderFiles();
-  setStudyDepth(state.studyDepth);
-  setMode(state.mode);
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-});
-
-setStudyDepth('cram');
-setMode('topic');
-setSessionMode('solo');
-updateHeader();
-restoreSavedPack();
-import { mountFlashcardArcade } from './arcade.js';
-mountFlashcardArcade('#flashcard-arcade', () => state.pack);
