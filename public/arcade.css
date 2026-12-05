@@ -1,28 +1,87 @@
-.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.55rem;
-  padding: 0.65rem;
-  margin-bottom: 1.15rem;
-  border-radius: 16px;
-  background: rgba(18, 88, 66, 0.08);
-  border: 1px solid rgba(18, 88, 66, 0.22);
+/* Bigger, sharper top brand mark */
+.app-header .brand {
+  gap: 0.7rem;
+  font-size: 1.55rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 
-.tabs .tab {
-  flex: 1 1 140px;
-  padding: 0.72rem 0.95rem;
-  font-size: 0.95rem;
+.app-header .brand-mark {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 12px;
+  font-size: 1.05rem;
+  font-weight: 800;
+  background: linear-gradient(135deg, #166f53, #0e4635);
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(18, 88, 66, 0.24);
+}
+
+/* Vibrant emerald navigation bar & colored active/hover tab pills */
+.workspace .tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  padding: 0.7rem;
+  margin-bottom: 1.25rem;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #0f4c39 0%, #16654c 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 24px rgba(15, 76, 57, 0.18);
+}
+
+.workspace .tabs .tab {
+  flex: 1 1 150px;
+  padding: 0.8rem 1rem;
+  font-size: 0.98rem;
   font-weight: 700;
-  border-radius: 11px;
+  border-radius: 12px;
+  color: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  transition: transform 0.14s ease, background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.workspace .tabs .tab:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.18);
+  transform: translateY(-1px);
+}
+
+.workspace .tabs .tab.active {
+  background: linear-gradient(135deg, #ffffff 0%, #e9f7f1 100%);
+  color: #0e4635;
+  border-color: #ffffff;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+}
+
+/* Colored section headers & subtle green accents across study panels */
+.workspace .panel .eyebrow {
+  display: inline-block;
+  padding: 0.24rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(18, 88, 66, 0.11);
+  color: #125842;
+  font-weight: 700;
+}
+
+.workspace .summary-card,
+.workspace .content-card,
+.workspace .end-notes-card,
+.workspace .quiz-card,
+.workspace .leaderboard-card,
+.workspace .export-card {
+  border-top: 4px solid #15674d;
+  box-shadow: 0 8px 22px rgba(18, 88, 66, 0.06);
 }
 
 .arcade-wrap {
   margin-bottom: 1.5rem;
-  padding: 1.1rem;
-  border-radius: 16px;
-  background: linear-gradient(145deg, rgba(24, 28, 44, 0.96), rgba(15, 18, 30, 0.98));
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 1.15rem;
+  border-radius: 18px;
+  background: linear-gradient(145deg, rgba(16, 46, 37, 0.98), rgba(14, 22, 34, 0.98));
+  border: 1px solid rgba(52, 211, 153, 0.25);
+  box-shadow: 0 12px 28px rgba(15, 76, 57, 0.16);
   color: #f4f6fb;
 }
 
@@ -37,14 +96,14 @@
 
 .arcade-title-group h3 {
   margin: 0;
-  font-size: 1.15rem;
-  letter-spacing: 0.02em;
+  font-size: 1.2rem;
+  letter-spacing: 0.01em;
 }
 
 .arcade-title-group p {
-  margin: 0.2rem 0 0;
-  font-size: 0.85rem;
-  opacity: 0.78;
+  margin: 0.22rem 0 0;
+  font-size: 0.86rem;
+  opacity: 0.82;
 }
 
 .arcade-controls {
@@ -54,34 +113,35 @@
 }
 
 .arcade-pill-btn {
-  padding: 0.45rem 0.8rem;
+  padding: 0.48rem 0.85rem;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.09);
   color: #fff;
-  font-size: 0.8rem;
+  font-size: 0.82rem;
+  font-weight: 600;
   cursor: pointer;
   transition: transform 0.12s ease, background 0.15s ease;
 }
 
 .arcade-pill-btn:hover {
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.18);
   transform: translateY(-1px);
 }
 
 .arcade-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-  gap: 0.8rem;
+  gap: 0.85rem;
 }
 
 .game-tile {
   position: relative;
   text-align: left;
-  padding: 0.95rem;
+  padding: 1rem;
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.03));
   color: #fff;
   cursor: pointer;
   transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
@@ -89,8 +149,8 @@
 
 .game-tile:hover {
   transform: translateY(-3px);
-  border-color: var(--accent, #60a5fa);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  border-color: var(--accent, #34d399);
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.35);
 }
 
 .game-badge {
@@ -108,24 +168,24 @@
 .game-tile-sub {
   display: block;
   font-size: 0.78rem;
-  opacity: 0.75;
-  margin-top: 0.2rem;
+  opacity: 0.78;
+  margin-top: 0.22rem;
 }
 
 .game-tile-best {
   display: inline-block;
-  margin-top: 0.6rem;
+  margin-top: 0.65rem;
   font-size: 0.72rem;
-  padding: 0.2rem 0.5rem;
+  padding: 0.22rem 0.55rem;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.1);
   color: #fde047;
 }
 
 .arena-box {
   border-radius: 14px;
   padding: 1rem;
-  background: rgba(10, 13, 24, 0.85);
+  background: rgba(10, 13, 24, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.12);
 }
 
