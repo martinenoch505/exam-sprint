@@ -1268,3 +1268,5 @@ setMode('topic');
 setSessionMode('solo');
 updateHeader();
 restoreSavedPack();
+import { mountFlashcardArcade } from './arcade.js';
+mountFlashcardArcade('#flashcard-arcade', () => state.pack);
