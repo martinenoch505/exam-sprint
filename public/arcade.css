@@ -1,3 +1,22 @@
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  padding: 0.65rem;
+  margin-bottom: 1.15rem;
+  border-radius: 16px;
+  background: rgba(18, 88, 66, 0.08);
+  border: 1px solid rgba(18, 88, 66, 0.22);
+}
+
+.tabs .tab {
+  flex: 1 1 140px;
+  padding: 0.72rem 0.95rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  border-radius: 11px;
+}
+
 .arcade-wrap {
   margin-bottom: 1.5rem;
   padding: 1.1rem;
