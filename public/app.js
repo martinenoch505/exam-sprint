@@ -384,13 +384,19 @@ function syncSharedQuizLockUI() {
     timerSelect.value = '300';
   }
 
+  const hasStartedShared = isShared && (state.quizActive || state.quizCompleted);
+
+  if (timerSelect) {
+    timerSelect.disabled = hasStartedShared;
+  }
+
   const locked = !state.quizActive && !state.quizCompleted;
   if (lockBanner) lockBanner.hidden = !locked;
   if (quizStage) quizStage.hidden = locked;
   if (footerActions) footerActions.hidden = locked;
 
   if (startBtn) {
-    startBtn.hidden = isShared && state.quizActive && !state.quizCompleted;
+    startBtn.hidden = hasStartedShared;
     startBtn.textContent = state.quizActive ? 'Restart / start timer' : 'Start quiz';
   }
 
@@ -579,8 +585,8 @@ async function finishQuiz(reasonMessage = 'Quiz completed!') {
 
   const nextBtn = $('#next-question');
   if (nextBtn) {
-    nextBtn.textContent = 'Restart quiz';
-    nextBtn.disabled = Boolean(state.roomCode);
+    nextBtn.textContent = 'New set of questions';
+    nextBtn.disabled = false;
   }
 
   if (state.roomCode && !state.scoreSubmitted) {
@@ -962,6 +968,49 @@ function showOfflineMessage() {
   setStatus(`Your internet connection is off. Check your network and try again.${savedHint}`, true);
 }
 
+async function fetchNewQuizSet() {
+  const courseOrTopic = ($('#course')?.value || '').trim() || state.pack?.title || '';
+  if (!courseOrTopic) {
+    throw new Error('Missing topic or course name to generate new questions.');
+  }
+
+  const requestedCount = Number($('#question-count-select')?.value || (state.sessionMode === 'shared' ? 35 : 10));
+  const data = new FormData();
+  data.set('mode', state.mode);
+  data.set('studyDepth', state.studyDepth);
+  data.set('sessionMode', state.sessionMode);
+  data.set('questionCount', String(requestedCount));
+  data.set('course', courseOrTopic);
+  const context = $('#topic-context')?.value?.trim();
+  if (context) data.set('topicContext', context);
+  data.set('examDate', $('#exam-date')?.value || '');
+  data.set('examType', $('#exam-type')?.value || '');
+  data.set('pastedNotes', state.mode === 'notes' ? ($('#pasted-notes')?.value?.trim() || '') : '');
+  data.set('consent', 'true');
+  if (state.mode === 'notes' && state.files.length) {
+    state.files.forEach(file => data.append('files', file, file.name));
+  }
+
+  const response = await fetch('/api/study-pack', { method: 'POST', body: data });
+  const rawText = await response.text();
+  let body = {};
+  if (rawText) {
+    try {
+      body = JSON.parse(rawText);
+    } catch (_) {
+      throw new Error('Received an invalid response from the server. Please try again.');
+    }
+  }
+  if (!response.ok) {
+    throw new Error(body.error || 'Could not generate a new set of questions.');
+  }
+  if (!Array.isArray(body.quiz) || !body.quiz.length) {
+    throw new Error('No new questions were returned for this topic or notes.');
+  }
+
+  return balanceQuizOptions(body.quiz);
+}
+
 async function submitPack(event) {
   event.preventDefault();
   clearAllWarnings();
@@ -1139,10 +1188,29 @@ $('#prev-question')?.addEventListener('click', () => {
   }
 });
 
-$('#next-question')?.addEventListener('click', () => {
+$('#next-question')?.addEventListener('click', async () => {
   if (!state.pack?.quiz?.length) return;
   if (state.quizCompleted) {
-    startFreshQuiz(state.timerSeconds);
+    const nextBtn = $('#next-question');
+    if (nextBtn) {
+      nextBtn.disabled = true;
+      nextBtn.textContent = 'Generating questions...';
+    }
+    try {
+      state.pack.quiz = await fetchNewQuizSet();
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.pack));
+      } catch (_) {}
+      startFreshQuiz(state.timerSeconds);
+    } catch (err) {
+      if ($('#quiz-feedback')) {
+        $('#quiz-feedback').textContent = err.message || 'Could not load a new set of questions.';
+      }
+      if (nextBtn) {
+        nextBtn.disabled = false;
+        nextBtn.textContent = 'New set of questions';
+      }
+    }
     return;
   }
   if (state.activeQuiz < state.pack.quiz.length - 1) {
@@ -1194,7 +1262,7 @@ $('#start-timed-quiz-btn')?.addEventListener('click', () => {
 });
 
 $('#timer-select')?.addEventListener('change', () => {
-  if (state.roomCode && !state.quizActive) return;
+  if (state.roomCode && (state.quizActive || state.quizCompleted)) return;
   const raw = $('#timer-select')?.value;
   startFreshQuiz(raw ? Number(raw) : null);
 });
