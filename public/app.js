@@ -384,10 +384,12 @@ function syncSharedQuizLockUI() {
     timerSelect.value = '300';
   }
 
-  const hasStartedShared = isShared && (state.quizActive || state.quizCompleted);
+  const runningQuiz = state.quizActive && !state.quizCompleted;
+  const lockedByShared = isShared && state.quizCompleted;
 
   if (timerSelect) {
-    timerSelect.disabled = hasStartedShared;
+    timerSelect.hidden = runningQuiz || lockedByShared;
+    timerSelect.disabled = runningQuiz || lockedByShared;
   }
 
   const locked = !state.quizActive && !state.quizCompleted;
@@ -396,8 +398,8 @@ function syncSharedQuizLockUI() {
   if (footerActions) footerActions.hidden = locked;
 
   if (startBtn) {
-    startBtn.hidden = hasStartedShared;
-    startBtn.textContent = state.quizActive ? 'Restart / start timer' : 'Start quiz';
+    startBtn.hidden = runningQuiz || lockedByShared;
+    startBtn.textContent = 'Start quiz';
   }
 
   syncChatVisibility();
@@ -533,6 +535,9 @@ function startQuizTimer(seconds) {
 }
 
 function startFreshQuiz(seconds = null) {
+  if (state.quizActive && !state.quizCompleted) return;
+  if (state.roomCode && state.quizCompleted) return;
+
   stopQuizTimer();
   const chosenSeconds = seconds !== null ? Number(seconds) : Number($('#timer-select')?.value || 0);
   if (state.roomCode && (!chosenSeconds || chosenSeconds <= 0)) {
@@ -1201,6 +1206,8 @@ $('#next-question')?.addEventListener('click', async () => {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state.pack));
       } catch (_) {}
+      state.quizCompleted = false;
+      state.quizActive = false;
       startFreshQuiz(state.timerSeconds);
     } catch (err) {
       if ($('#quiz-feedback')) {
@@ -1262,7 +1269,7 @@ $('#start-timed-quiz-btn')?.addEventListener('click', () => {
 });
 
 $('#timer-select')?.addEventListener('change', () => {
-  if (state.roomCode && (state.quizActive || state.quizCompleted)) return;
+  if (state.quizActive || state.quizCompleted) return;
   const raw = $('#timer-select')?.value;
   startFreshQuiz(raw ? Number(raw) : null);
 });
