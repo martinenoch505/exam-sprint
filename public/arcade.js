@@ -59,6 +59,10 @@ function shuffle(arr) {
   return copy;
 }
 
+function randomBool() {
+  return Math.random() < 0.5;
+}
+
 function buildPairs(pack) {
   const pairs = [];
   (pack?.keyTerms || []).forEach(t => {
@@ -267,13 +271,27 @@ export function mountFlashcardArcade(containerSelector, getPack) {
       return;
     }
 
-    let step = 0;
+    let deck = shuffle(pairs);
+    let deckIndex = 0;
     tickTimer(() => endRun("Time's Up!"));
 
+    function drawNextPair() {
+      if (deckIndex >= deck.length) {
+        deck = shuffle(pairs);
+        deckIndex = 0;
+      }
+      const item = deck[deckIndex];
+      deckIndex += 1;
+      return item;
+    }
+
     function renderRound() {
-      const current = pairs[step % pairs.length];
-      const isTrueStatement = step % 2 === 0;
-      const decoy = pairs[(step + 1) % pairs.length];
+      const current = drawNextPair();
+      const candidates = pairs.filter(p => p.answer !== current.answer);
+      const decoy = candidates.length
+        ? candidates[Math.floor(Math.random() * candidates.length)]
+        : current;
+      const isTrueStatement = candidates.length ? randomBool() : true;
       const shownAnswer = isTrueStatement ? current.answer : decoy.answer;
 
       host.innerHTML = `
@@ -305,7 +323,6 @@ export function mountFlashcardArcade(containerSelector, getPack) {
           btn.addEventListener('click', () => {
             const guess = btn.dataset.val === 'true';
             const ok = guess === isTrueStatement;
-            step += 1;
             const ended = award(ok, ok ? 'Spot on!' : `Actually ${isTrueStatement ? 'TRUE' : 'FALSE'}!`, arena);
             if (!ended) setTimeout(renderRound, 320);
           });
@@ -325,7 +342,6 @@ export function mountFlashcardArcade(containerSelector, getPack) {
           chip.addEventListener('click', () => {
             const picked = decodeURIComponent(chip.dataset.ans);
             const ok = picked === current.prompt;
-            step += 1;
             const ended = award(ok, ok ? 'Locked in!' : `Answer: ${current.prompt}`, arena);
             if (!ended) setTimeout(renderRound, 350);
           });
@@ -351,7 +367,6 @@ export function mountFlashcardArcade(containerSelector, getPack) {
             if (out) out.textContent = built;
             if (built.length === cleanWord.length) {
               const ok = built === cleanWord;
-              step += 1;
               const ended = award(ok, ok ? `Unscrambled: ${cleanWord}!` : `Word was ${cleanWord}`, arena);
               if (!ended) setTimeout(renderRound, 450);
             }
