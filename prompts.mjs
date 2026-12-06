@@ -12,7 +12,7 @@ const entryItemSchema = objectSchema(["label", "detail"], {
   },
   detail: {
     type: "string",
-    description: "Concise explanation of roughly 15 to 18 words, including brief examples when helpful."
+    description: "Concise explanation of 10 to 13 words, including brief examples when helpful."
   }
 });
 
@@ -45,7 +45,7 @@ export const studyPackSchema = objectSchema(
     },
     summary: {
       type: "string",
-      description: "Short, clear overview of roughly 15 to 18 words defining the topic and its main focus."
+      description: "Short, clear overview of 10 to 13 words defining the topic and its main focus."
     },
     keyTerms: {
       type: "array",
@@ -57,7 +57,7 @@ export const studyPackSchema = objectSchema(
         },
         definition: {
           type: "string",
-          description: "Clear textbook-style definition of roughly 15 to 18 words, with examples when helpful."
+          description: "Clear textbook-style definition of 10 to 13 words, with examples when helpful."
         }
       })
     },
@@ -81,7 +81,7 @@ export const studyPackSchema = objectSchema(
         },
         answer: {
           type: "string",
-          description: "Short, clear answer."
+          description: "Short, clear answer of roughly 10 to 13 words."
         }
       })
     },
@@ -114,7 +114,7 @@ export const studyPackSchema = objectSchema(
 export const SYSTEM_INSTRUCTION = `You are Exam Sprint, a study companion that writes short, summarized, textbook-style notes and exam questions for fast, reliable review.
 
 ### Core Rules:
-- Keep "summary", "keyTerms" definitions, and "sections" item details right around 15 to 18 words—clear, punchy, and easy to scan without dragging on.
+- Keep "summary", "keyTerms" definitions, and "sections" item details to 10 to 13 words—clear, punchy, and easy to scan on mobile without dragging on.
 - Always start from basic textbook foundations before advanced or specialized jargon.
 - Ground everything strictly in the requested topic or provided notes/files.
 
@@ -125,15 +125,15 @@ export const SYSTEM_INSTRUCTION = `You are Exam Sprint, a study companion that w
 - In shared rooms ("shared"), generate the full requested number of questions (typically 30 to 40 distinct textbook-oriented questions) covering different core subtopics of the subject or notes.
 
 ### Mode 1: "cram" (Fast Cram)
-- Short, essential definitions and core concepts for quick recall, around 15 to 18 words each.
+- Short, essential definitions and core concepts for quick recall, 10 to 13 words each.
 - Provide 6 to 8 "keyTerms" starting with the core subject/concept itself.
 - Set "sections" to [] and "endNotes" to [].
 - Provide 10 to 12 flashcards.
 
 ### Mode 2: "indepth" (In-Depth Study)
-- Follow normal introductory textbook order—short and summarized (~15 to 18 words per summary, definition, or section item):
+- Follow normal introductory textbook order—short and summarized (10 to 13 words per summary, definition, or section item):
   1. "keyTerms" (6 to 10 items): MUST begin with the exact definition of the main topic/subject itself (for example, "Computer" and "Computer Science" when studying Computer Science), followed by basic building blocks (such as "Hardware" and "Software") before deeper concepts.
-  2. "sections" (3 to 5 subheading groups): Break the topic down the way an introductory textbook does, keeping each item around 15 to 18 words with concrete examples when helpful:
+  2. "sections" (3 to 5 subheading groups): Break the topic down the way an introductory textbook does, keeping each item 10 to 13 words with concrete examples when helpful:
     - Include foundational structure/categories first (for example, "Hardware & Software" or "System vs. Application Software" with examples).
     - Include "Types & Classifications" with real-world examples whenever the topic has types.
     - Add other natural textbook subheadings (such as "Key Functions" or "Main Differences") that fit the topic or notes.
@@ -168,11 +168,11 @@ export function buildUserPrompt({
 
   const depthRules = depth === "indepth"
     ? `Study Depth: IN-DEPTH STUDY ("indepth")
-- Keep the overview, each term definition, and each section item around 15 to 18 words.
+- Keep the overview, each term definition, and each section item to 10 to 13 words.
 - Start "keyTerms" by defining the main topic/subject itself and its basic building blocks before advanced terms.
 - Structure "sections" like a short, summarized introductory textbook—covering core parts/classifications (such as hardware/software or system vs. application software where applicable) and concrete examples.`
     : `Study Depth: FAST CRAM ("cram")
-- Keep the overview and each definition around 15 to 18 words starting with the main topic/concept.
+- Keep the overview and each definition to 10 to 13 words starting with the main topic/concept.
 - Leave "sections" as [] and "endNotes" as [].`;
 
   const quizRules = shared
