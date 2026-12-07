@@ -677,6 +677,7 @@ async function shareCurrentPack() {
   if (!res.ok) throw new Error(data.error || 'Could not create share code.');
 
   state.roomCode = data.code;
+  state.sessionMode = 'shared';
   if ($('#room-code-display')) $('#room-code-display').textContent = data.code;
   connectChatSocket();
   syncSharedQuizLockUI();
@@ -696,6 +697,7 @@ async function joinSharedRoom(codeInput, nameInput) {
   if (!res.ok) throw new Error(data.error || 'Could not join shared room.');
 
   state.roomCode = data.code;
+  state.sessionMode = 'shared';
   state.participantName = name;
   state.scores = Array.isArray(data.scores) ? data.scores : [];
   try { localStorage.setItem(NAME_STORAGE_KEY, name); } catch (_) {}
@@ -981,11 +983,16 @@ async function fetchNewQuizSet() {
     throw new Error('Missing topic or course name to generate new questions.');
   }
 
-  const requestedCount = Number($('#question-count-select')?.value || (state.sessionMode === 'shared' ? 35 : 10));
+  const effectiveSessionMode = state.roomCode ? 'shared' : state.sessionMode;
+  const existingQuizCount = Array.isArray(state.pack?.quiz) ? state.pack.quiz.length : 0;
+  const requestedCount = existingQuizCount > 0
+    ? existingQuizCount
+    : Number($('#question-count-select')?.value || (effectiveSessionMode === 'shared' ? 35 : 10));
+
   const data = new FormData();
   data.set('mode', state.mode);
   data.set('studyDepth', state.studyDepth);
-  data.set('sessionMode', state.sessionMode);
+  data.set('sessionMode', effectiveSessionMode);
   data.set('questionCount', String(requestedCount));
   data.set('course', courseOrTopic);
   const context = $('#topic-context')?.value?.trim();
