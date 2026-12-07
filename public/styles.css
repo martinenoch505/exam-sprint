@@ -512,9 +512,9 @@ textarea {
 
 .join-room-box p:not(.eyebrow):not(.form-status) {
     margin: 0 0 12px;
-    color: #dc2626;
+    color: var(--muted);
     font-size: .88rem;
-    font-weight: 700;
+    font-weight: 500;
 }
 
 .join-room-box .button {
@@ -524,8 +524,10 @@ textarea {
 .loading {
     display: grid;
     gap: 17px;
-    padding: 28px;
-    margin-top: 20px;
+    padding: 20px 22px;
+    margin-top: 14px;
+    border-color: var(--line);
+    background: #f7faf5;
 }
 
 .loading p:not(.eyebrow) {
