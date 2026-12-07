@@ -246,7 +246,7 @@ function validateStudyPack(pack) {
     !validCards ||
     !validQuiz
   ) {
-    throw apiError(502, "The AI returned an invalid study-pack format. Please try again.");
+    throw apiError(502, "The server returned an invalid study-pack format. Please try again.");
   }
 
   return pack;
@@ -305,27 +305,27 @@ async function generateStudyPack(fields, files) {
     response = await generateWithModel(ai, primaryModel, [{ role: "user", parts }]);
   } catch (error) {
     if (isNetworkOrConnectError(error)) {
-      throw apiError(503, "Your internet connection appears to be off or timed out while reaching the AI service. Check your network and try again.");
+      throw apiError(503, "Unable to reach the Exam Sprint server or your connection timed out. Check your network and try again.");
     }
     if (!isQuotaOrTransientError(error) || fallbackModel === primaryModel) throw error;
     try {
       response = await generateWithModel(ai, fallbackModel, [{ role: "user", parts }]);
     } catch (fallbackError) {
       if (isNetworkOrConnectError(fallbackError)) {
-        throw apiError(503, "Your internet connection appears to be off or timed out while reaching the AI service. Check your network and try again.");
+        throw apiError(503, "Unable to reach the Exam Sprint server or your connection timed out. Check your network and try again.");
       }
-      if (isQuotaOrTransientError(fallbackError)) throw apiError(429, "AI capacity is temporarily busy. Please try again shortly.");
+      if (isQuotaOrTransientError(fallbackError)) throw apiError(429, "Exam Sprint server is temporarily busy. Please try again shortly.");
       throw fallbackError;
     }
   }
 
   const rawText = String(response?.text || "").trim();
-  if (!rawText) throw apiError(502, "The AI did not return a study pack. Please try again.");
+  if (!rawText) throw apiError(502, "Exam Sprint could not build the study pack right now. Please try again.");
   const text = rawText.startsWith("```")
     ? rawText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim()
     : rawText;
   try { return validateStudyPack(JSON.parse(text)); }
-  catch (error) { if (error.status) throw error; throw apiError(502, "The AI returned unreadable study-pack data. Please try again."); }
+  catch (error) { if (error.status) throw error; throw apiError(502, "Exam Sprint received unreadable study-pack data. Please try again."); }
 }
 
 function validateFields(body, files) {
@@ -571,7 +571,7 @@ app.use((error, _req, res, _next) => {
   if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") return res.status(413).json({ error: "Each file must be 25 MB or smaller." });
   if (error instanceof multer.MulterError) return res.status(400).json({ error: "Upload limit reached. Add up to 30 supported files." });
   if (error?.status) return res.status(error.status).json({ error: error.message });
-  console.error(error); return res.status(500).json({ error: "Something unexpected happened. Please try again." });
+  console.error(error); return res.status(500).json({ error: "Something unexpected happened on the Exam Sprint server. Please try again." });
 });
 
 const server = http.createServer(app);
