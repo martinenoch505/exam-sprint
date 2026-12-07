@@ -153,7 +153,7 @@
 
                 <label class="consent notes-only" id="consent-label">
                     <input id="consent" name="consent" type="checkbox" checked required>
-                    <span>I have permission to upload these materials for AI study-pack generation.</span>
+                    <span>I have permission to upload these materials for study-pack generation.</span>
                 </label>
 
                 <button class="button button-primary generate" id="submit" type="submit">
@@ -161,6 +161,16 @@
                     <b>→</b>
                 </button>
                 <p class="form-status" id="status" role="status"></p>
+
+                <section class="loading" id="loading" hidden aria-live="polite">
+                    <div class="spinner"></div>
+                    <div>
+                        <p class="eyebrow">Building your pack</p>
+                        <h2>Setting up your study notes…</h2>
+                        <p>Arranging clear definitions, core concepts, and study aids.</p>
+                    </div>
+                    <div class="skeletons"><i></i><i></i><i></i></div>
+                </section>
             </form>
 
             <div class="join-room-box" id="shared-room-controls">
@@ -180,16 +190,6 @@
                 <button class="button button-secondary" type="button" id="join-room-btn">Join room</button>
                 <p class="form-status" id="join-room-status" role="status"></p>
             </div>
-        </section>
-
-        <section class="loading" id="loading" hidden aria-live="polite">
-            <div class="spinner"></div>
-            <div>
-                <p class="eyebrow">Building your pack</p>
-                <h2>Setting up your study notes…</h2>
-                <p>Arranging clear definitions, core concepts, and study aids.</p>
-            </div>
-            <div class="skeletons"><i></i><i></i><i></i></div>
         </section>
 
         <section class="workspace" id="workspace" hidden>
