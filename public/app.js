@@ -1005,7 +1005,7 @@ async function fetchNewQuizSet() {
     try {
       body = JSON.parse(rawText);
     } catch (_) {
-      throw new Error('Received an invalid response from the server. Please try again.');
+      throw new Error('Could not reach the Exam Sprint server or your connection is unstable. Check your network and try again.');
     }
   }
   if (!response.ok) {
@@ -1093,7 +1093,7 @@ async function submitPack(event) {
         body = JSON.parse(rawText);
       } catch (_) {
         if (!response.ok) {
-          throw new Error('Your internet connection is off or unstable. Check your network and try again.');
+          throw new Error('Could not reach the Exam Sprint server or your connection is unstable. Check your network and try again.');
         }
         throw new Error('Received an invalid response from the server. Please try again.');
       }
@@ -1101,7 +1101,7 @@ async function submitPack(event) {
     if (!response.ok) {
       const serverMsg = body.error || 'Could not create this study pack.';
       if (/timeout|connect|network|offline|etimedout|econnreset|enotfound/i.test(serverMsg)) {
-        throw new Error('Your internet connection is off or timed out. Check your network and try again.');
+        throw new Error('Could not reach the Exam Sprint server or your connection timed out. Check your network and try again.');
       }
       throw new Error(serverMsg);
     }
@@ -1111,9 +1111,9 @@ async function submitPack(event) {
     const isNetworkError =
       !navigator.onLine ||
       error?.name === 'TypeError' ||
-      /network|failed to fetch|load failed|offline|internet connection|timed out|connect/i.test(msg);
+      /network|failed to fetch|load failed|offline|internet connection|timed out|connect|server/i.test(msg);
 
-    if (isNetworkError) {
+    if (isNetworkError && !navigator.onLine) {
       showOfflineMessage();
     } else {
       setStatus(msg || 'Could not create this study pack. Please try again.', true);
@@ -1242,7 +1242,8 @@ $('#next-question')?.addEventListener('click', async () => {
       if ($('#quiz-feedback')) {
         $('#quiz-feedback').textContent = err.message || 'Could not load a new set of questions.';
       }
-      if (nextBtn) {
+    } finally {
+      if (state.quizCompleted && nextBtn) {
         nextBtn.disabled = false;
         nextBtn.textContent = 'New set of questions';
       }
