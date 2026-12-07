@@ -93,6 +93,14 @@ async function initDb() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
 
+    CREATE TABLE IF NOT EXISTS room_quiz_sets (
+      pack_code TEXT NOT NULL REFERENCES shared_packs(code) ON DELETE CASCADE,
+      round_number INTEGER NOT NULL,
+      quiz_json JSONB NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (pack_code, round_number)
+    );
+
     CREATE INDEX IF NOT EXISTS idx_quiz_scores_code ON quiz_scores(pack_code);
     CREATE INDEX IF NOT EXISTS idx_room_messages_code ON room_messages(pack_code, id);
   `);
@@ -191,6 +199,22 @@ function isNetworkOrConnectError(error) {
     /fetch failed|connect timeout|network error/i.test(msg);
 }
 
+function validateQuizArray(quiz) {
+  return Array.isArray(quiz) &&
+    quiz.length > 0 &&
+    quiz.every(item =>
+      hasOnly(item, ["question", "options", "correctIndex", "explanation"]) &&
+      nonEmptyString(item.question) &&
+      Array.isArray(item.options) &&
+      item.options.length >= 2 &&
+      item.options.every(nonEmptyString) &&
+      Number.isInteger(item.correctIndex) &&
+      item.correctIndex >= 0 &&
+      item.correctIndex < item.options.length &&
+      nonEmptyString(item.explanation)
+    );
+}
+
 function validateStudyPack(pack) {
   const validTerms = Array.isArray(pack?.keyTerms) &&
     pack.keyTerms.length > 0 &&
@@ -210,18 +234,7 @@ function validateStudyPack(pack) {
   const validCards = Array.isArray(pack?.flashcards) &&
     pack.flashcards.every(item => hasOnly(item, ["question", "answer"]) && nonEmptyString(item.question) && nonEmptyString(item.answer));
 
-  const validQuiz = Array.isArray(pack?.quiz) &&
-    pack.quiz.every(item =>
-      hasOnly(item, ["question", "options", "correctIndex", "explanation"]) &&
-      nonEmptyString(item.question) &&
-      Array.isArray(item.options) &&
-      item.options.length >= 2 &&
-      item.options.every(nonEmptyString) &&
-      Number.isInteger(item.correctIndex) &&
-      item.correctIndex >= 0 &&
-      item.correctIndex < item.options.length &&
-      nonEmptyString(item.explanation)
-    );
+  const validQuiz = validateQuizArray(pack?.quiz);
 
   if (
     !hasOnly(pack, ["title", "summary", "keyTerms", "sections", "endNotes", "flashcards", "quiz"]) ||
@@ -427,6 +440,68 @@ app.get("/api/shared-packs/:code", requireDb, async (req, res, next) => {
       pack: packResult.rows[0].pack_json,
       scores: scoresResult.rows
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/shared-packs/:code/quiz-sets/:round", requireDb, async (req, res, next) => {
+  try {
+    const code = String(req.params.code || "").trim().toUpperCase();
+    const round = Number(req.params.round);
+    if (!/^[A-Z0-9]{3}-[A-Z0-9]{3}$/.test(code)) {
+      throw apiError(400, "Invalid room code format.");
+    }
+    if (!Number.isInteger(round) || round < 2 || round > 50) {
+      throw apiError(400, "Invalid round number.");
+    }
+    const result = await pool.query(
+      "SELECT quiz_json FROM room_quiz_sets WHERE pack_code = $1 AND round_number = $2",
+      [code, round]
+    );
+    if (!result.rows.length) {
+      return res.status(404).json({ error: "Quiz set not generated for this round yet." });
+    }
+    res.json({ roundNumber: round, quiz: result.rows[0].quiz_json });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/shared-packs/:code/quiz-sets", requireDb, async (req, res, next) => {
+  try {
+    const code = String(req.params.code || "").trim().toUpperCase();
+    const round = Number(req.body?.roundNumber);
+    const quiz = req.body?.quiz;
+
+    if (!/^[A-Z0-9]{3}-[A-Z0-9]{3}$/.test(code)) {
+      throw apiError(400, "Invalid room code format.");
+    }
+    if (!Number.isInteger(round) || round < 2 || round > 50) {
+      throw apiError(400, "Invalid round number.");
+    }
+    if (!validateQuizArray(quiz)) {
+      throw apiError(400, "Invalid quiz questions.");
+    }
+
+    const exists = await pool.query("SELECT 1 FROM shared_packs WHERE code = $1", [code]);
+    if (!exists.rows.length) {
+      throw apiError(404, "Shared room not found.");
+    }
+
+    await pool.query(
+      `INSERT INTO room_quiz_sets (pack_code, round_number, quiz_json)
+       VALUES ($1, $2, $3::jsonb)
+       ON CONFLICT (pack_code, round_number) DO NOTHING`,
+      [code, round, JSON.stringify(quiz)]
+    );
+
+    const canonical = await pool.query(
+      "SELECT quiz_json FROM room_quiz_sets WHERE pack_code = $1 AND round_number = $2",
+      [code, round]
+    );
+
+    res.status(201).json({ roundNumber: round, quiz: canonical.rows[0].quiz_json });
   } catch (error) {
     next(error);
   }
