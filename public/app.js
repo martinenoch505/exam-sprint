@@ -10,6 +10,7 @@ const state = {
   pack: null,
   activeCard: 0,
   activeQuiz: 0,
+  quizRound: 1,
   score: 0,
   answered: false,
   quizActive: false,
@@ -762,6 +763,7 @@ function showPack(pack, options = {}) {
   state.pack = balancedPack;
   state.activeCard = 0;
   state.activeQuiz = 0;
+  state.quizRound = 1;
   state.score = 0;
   state.answered = false;
   state.quizActive = false;
@@ -1016,6 +1018,29 @@ async function fetchNewQuizSet() {
   return balanceQuizOptions(body.quiz);
 }
 
+async function getOrCreateSharedRoundQuiz(nextRound) {
+  const code = encodeURIComponent(state.roomCode);
+  const existingRes = await fetch(`/api/shared-packs/${code}/quiz-sets/${nextRound}`);
+  if (existingRes.ok) {
+    const existingData = await existingRes.json();
+    if (Array.isArray(existingData.quiz) && existingData.quiz.length) {
+      return balanceQuizOptions(existingData.quiz);
+    }
+  }
+
+  const generatedQuiz = await fetchNewQuizSet();
+  const saveRes = await fetch(`/api/shared-packs/${code}/quiz-sets`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ roundNumber: nextRound, quiz: generatedQuiz })
+  });
+  const savedData = await saveRes.json();
+  if (!saveRes.ok) {
+    throw new Error(savedData.error || 'Could not save the new question set for this room.');
+  }
+  return balanceQuizOptions(savedData.quiz);
+}
+
 async function submitPack(event) {
   event.preventDefault();
   clearAllWarnings();
@@ -1202,7 +1227,11 @@ $('#next-question')?.addEventListener('click', async () => {
       nextBtn.textContent = 'Generating questions...';
     }
     try {
-      state.pack.quiz = await fetchNewQuizSet();
+      const nextRound = state.quizRound + 1;
+      state.pack.quiz = state.roomCode
+        ? await getOrCreateSharedRoundQuiz(nextRound)
+        : await fetchNewQuizSet();
+      state.quizRound = nextRound;
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state.pack));
       } catch (_) {}
