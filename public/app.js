@@ -37,6 +37,7 @@ const STORAGE_KEY = 'exam-sprint-study-pack';
 const NAME_STORAGE_KEY = 'exam-sprint-participant-name';
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
 const MAX_FILES = 30;
+const REQUEST_TIMEOUT_MS = 25000;
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
   'image/png',
@@ -87,6 +88,21 @@ function clearAllWarnings() {
   setStatus('', false);
   setScoreStatus('', false);
   setJoinStatus('', false);
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('The request took too long and timed out. Check your connection and try again.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 function isPermittedFile(file) {
@@ -668,7 +684,7 @@ async function openShareOptions(code) {
 
 async function shareCurrentPack() {
   if (!state.pack) throw new Error('Generate or open a study pack first.');
-  const res = await fetch('/api/shared-packs', {
+  const res = await fetchWithTimeout('/api/shared-packs', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ pack: state.pack })
@@ -692,7 +708,7 @@ async function joinSharedRoom(codeInput, nameInput) {
   if (!code) throw new Error('Enter a room code (e.g. ABC-123).');
   if (!name) throw new Error('Enter your name so the group knows who is playing.');
 
-  const res = await fetch(`/api/shared-packs/${encodeURIComponent(code)}`);
+  const res = await fetchWithTimeout(`/api/shared-packs/${encodeURIComponent(code)}`);
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Could not join shared room.');
 
@@ -728,7 +744,7 @@ async function submitQuizScore(explicitName = '') {
     ? Math.max(1, Math.round((Date.now() - state.quizStartedAt) / 1000))
     : null;
 
-  const res = await fetch(`/api/shared-packs/${encodeURIComponent(state.roomCode)}/scores`, {
+  const res = await fetchWithTimeout(`/api/shared-packs/${encodeURIComponent(state.roomCode)}/scores`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -749,7 +765,7 @@ async function submitQuizScore(explicitName = '') {
 
 async function refreshLeaderboard() {
   if (!state.roomCode) return;
-  const res = await fetch(`/api/shared-packs/${encodeURIComponent(state.roomCode)}`);
+  const res = await fetchWithTimeout(`/api/shared-packs/${encodeURIComponent(state.roomCode)}`);
   if (!res.ok) return;
   const data = await res.json();
   state.scores = Array.isArray(data.scores) ? data.scores : [];
@@ -1005,7 +1021,7 @@ async function fetchNewQuizSet() {
     state.files.forEach(file => data.append('files', file, file.name));
   }
 
-  const response = await fetch('/api/study-pack', { method: 'POST', body: data });
+  const response = await fetchWithTimeout('/api/study-pack', { method: 'POST', body: data });
   const rawText = await response.text();
   let body = {};
   if (rawText) {
@@ -1027,7 +1043,7 @@ async function fetchNewQuizSet() {
 
 async function getOrCreateSharedRoundQuiz(nextRound) {
   const code = encodeURIComponent(state.roomCode);
-  const existingRes = await fetch(`/api/shared-packs/${code}/quiz-sets/${nextRound}`);
+  const existingRes = await fetchWithTimeout(`/api/shared-packs/${code}/quiz-sets/${nextRound}`);
   if (existingRes.ok) {
     const existingData = await existingRes.json();
     if (Array.isArray(existingData.quiz) && existingData.quiz.length) {
@@ -1036,7 +1052,7 @@ async function getOrCreateSharedRoundQuiz(nextRound) {
   }
 
   const generatedQuiz = await fetchNewQuizSet();
-  const saveRes = await fetch(`/api/shared-packs/${code}/quiz-sets`, {
+  const saveRes = await fetchWithTimeout(`/api/shared-packs/${code}/quiz-sets`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ roundNumber: nextRound, quiz: generatedQuiz })
@@ -1092,7 +1108,7 @@ async function submitPack(event) {
   }
 
   try {
-    const response = await fetch('/api/study-pack', { method: 'POST', body: data });
+    const response = await fetchWithTimeout('/api/study-pack', { method: 'POST', body: data });
     const rawText = await response.text();
     let body = {};
     if (rawText) {
@@ -1123,7 +1139,7 @@ async function submitPack(event) {
     if (isNetworkError && !navigator.onLine) {
       showOfflineMessage();
     } else {
-      setStatus(msg || 'Could not create this study pack. Please try again.', true);
+      setStatus(msg || 'Could not create this study pack. Your inputs are still here—try again.', true);
     }
   } finally {
     $('#loading').hidden = true;
