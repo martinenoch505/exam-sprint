@@ -143,6 +143,31 @@ body {
     line-height: 1.55;
 }
 
+.hero-box .hero-quiz-line {
+    margin-top: 10px;
+    color: #e4f6d4;
+    font-size: .88rem;
+    font-weight: 600;
+}
+
+.hero-side {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 16px;
+}
+
+.hero-room-tag {
+    border-radius: 999px;
+    padding: 6px 12px;
+    border: 1px solid #c9dec9;
+    background: #ffffff;
+    color: var(--green);
+    font-size: .74rem;
+    font-weight: 750;
+}
+
 .eyebrow {
     margin: 0;
     color: var(--green);
@@ -156,7 +181,6 @@ body {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    margin-top: 16px;
 }
 
 .exam-badges span,
@@ -1147,10 +1171,14 @@ body.festive-season .holiday-lights svg {
         font-size: clamp(3rem, 6vw, 4.9rem);
     }
 
-    .exam-badges {
-        justify-content: flex-end;
+    .hero-side {
+        align-items: flex-end;
         flex-shrink: 0;
         margin-top: 0;
+    }
+
+    .exam-badges {
+        justify-content: flex-end;
     }
 
     .setup-card {
