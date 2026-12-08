@@ -110,11 +110,13 @@
 
 .arcade-controls {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
 }
 
 .arcade-pill-btn {
+  min-height: 40px;
   padding: 0.48rem 0.85rem;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.18);
@@ -129,6 +131,17 @@
 .arcade-pill-btn:hover {
   background: rgba(255, 255, 255, 0.18);
   transform: translateY(-2px);
+}
+
+.arcade-pill-btn:focus-visible,
+.game-tile:focus-visible,
+.match-btn:focus-visible,
+.smash-true:focus-visible,
+.smash-false:focus-visible,
+.choice-chip:focus-visible,
+.letter-tile:focus-visible {
+  outline: 2px solid #34d399;
+  outline-offset: 2px;
 }
 
 .arcade-grid {
@@ -204,6 +217,7 @@
 
 .hud-stats {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.9rem;
   align-items: center;
 }
@@ -234,12 +248,14 @@
 }
 
 .match-btn {
+  min-height: 44px;
   padding: 0.7rem;
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.06);
   color: #fff;
   font-size: 0.83rem;
+  line-height: 1.38;
   text-align: left;
   cursor: pointer;
 }
@@ -262,6 +278,7 @@
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.04);
   margin-bottom: 0.85rem;
+  line-height: 1.5;
 }
 
 .blitz-actions {
@@ -272,6 +289,7 @@
 
 .smash-true,
 .smash-false {
+  min-height: 44px;
   padding: 0.85rem;
   border: none;
   border-radius: 12px;
@@ -299,6 +317,7 @@
 
 .choice-chip,
 .letter-tile {
+  min-height: 42px;
   padding: 0.55rem 0.85rem;
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -306,6 +325,11 @@
   color: #fff;
   cursor: pointer;
   font-weight: 600;
+}
+
+.choice-chip:hover,
+.letter-tile:hover {
+  background: rgba(255, 255, 255, 0.16);
 }
 
 .letter-tile.used {
@@ -343,4 +367,14 @@
 .classic-toggle-wrap {
   margin-top: 1rem;
   text-align: center;
+}
+
+@media (max-width: 520px) {
+  .arcade-wrap {
+    padding: 0.9rem;
+  }
+
+  .match-grid {
+    grid-template-columns: 1fr;
+  }
 }
