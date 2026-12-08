@@ -144,10 +144,11 @@ body {
 }
 
 .hero-box .hero-quiz-line {
-    margin-top: 10px;
+    margin-top: 12px;
     color: #e4f6d4;
-    font-size: .88rem;
+    font-size: 1.12rem;
     font-weight: 600;
+    line-height: 1.45;
 }
 
 .hero-side {
@@ -159,13 +160,15 @@ body {
 }
 
 .hero-room-tag {
+    display: inline-block;
     border-radius: 999px;
-    padding: 6px 12px;
+    padding: 7px 12px;
     border: 1px solid #c9dec9;
     background: #ffffff;
     color: var(--green);
-    font-size: .74rem;
-    font-weight: 750;
+    font-size: .75rem;
+    font-weight: 700;
+    white-space: nowrap;
 }
 
 .eyebrow {
@@ -972,7 +975,6 @@ fieldset {
     justify-content: flex-start;
 }
 
-/* Chat Room Drawer & Fullscreen */
 .chat-drawer {
     position: fixed;
     right: 16px;
@@ -1074,7 +1076,6 @@ fieldset {
     padding: 8px 14px;
 }
 
-/* Festive season (Dec 1 – Jan 10) */
 .santa-cap,
 .holiday-lights {
     display: none;
