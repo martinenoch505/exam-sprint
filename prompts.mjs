@@ -8,22 +8,22 @@ const objectSchema = (required, properties) => ({
 const entryItemSchema = objectSchema(["label", "detail"], {
   label: {
     type: "string",
-    description: "Short sub-item title or concept name."
+    description: "Short sub-item title, concept, or clinical/exam point."
   },
   detail: {
     type: "string",
-    description: "Concise explanation of 10 to 13 words, including brief examples when helpful."
+    description: "Clear, exam-ready explanation (14 to 26 words) with concrete examples or mechanisms when helpful."
   }
 });
 
 const subheadingSectionSchema = objectSchema(["subheading", "items"], {
   subheading: {
     type: "string",
-    description: "Clear textbook-style subheading matching the topic (e.g., \"Hardware & Software\", \"Types & Classifications\", \"System vs. Application Software\")."
+    description: "Clear textbook-style chapter subheading matching the topic or notes (e.g., \"Core Foundations\", \"Classifications & Types\", \"Mechanisms & Processes\", \"Exam Pitfalls & Comparisons\")."
   },
   items: {
     type: "array",
-    description: "2 to 6 short, summarized items under this subheading.",
+    description: "4 to 7 substantial, non-repetitive items under this subheading.",
     items: entryItemSchema
   }
 });
@@ -45,11 +45,11 @@ export const studyPackSchema = objectSchema(
     },
     summary: {
       type: "string",
-      description: "Short, clear overview of 10 to 13 words defining the topic and its main focus."
+      description: "Concise 18 to 30 word overview defining the topic, its scope, and why it matters for exams."
     },
     keyTerms: {
       type: "array",
-      description: "Foundational terms first—starting with the subject itself and basic building blocks—followed by core terms.",
+      description: "Foundational terms first—starting with the discipline/subject itself and core building blocks—followed by essential exam terms.",
       items: objectSchema(["term", "definition"], {
         term: {
           type: "string",
@@ -57,37 +57,37 @@ export const studyPackSchema = objectSchema(
         },
         definition: {
           type: "string",
-          description: "Clear textbook-style definition of 10 to 13 words, with examples when helpful."
+          description: "Accurate textbook definition (14 to 26 words) including a brief example or distinguishing feature."
         }
       })
     },
     sections: {
       type: "array",
-      description: "Textbook-style subheadings and summarized items for In-Depth Study. Empty array [] in Fast Cram mode.",
+      description: "Structured textbook-style subheadings and items for In-Depth Study (5 to 7 sections). Empty array [] only in Fast Cram mode.",
       items: subheadingSectionSchema
     },
     endNotes: {
       type: "array",
-      description: "Brief wrap-up notes at the bottom of In-Depth Study (2 to 4 short items). Empty array [] in Fast Cram mode.",
+      description: "High-yield wrap-up notes, memory hooks, and exam traps at the bottom of In-Depth Study (4 to 6 items). Empty array [] only in Fast Cram mode.",
       items: entryItemSchema
     },
     flashcards: {
       type: "array",
-      description: "Short active-recall flashcards for exam prep.",
+      description: "Active-recall flashcards for exam prep.",
       items: objectSchema(["question", "answer"], {
         question: {
           type: "string",
-          description: "Clear recall question."
+          description: "Clear active-recall question."
         },
         answer: {
           type: "string",
-          description: "Short, clear answer of roughly 10 to 13 words."
+          description: "Direct, accurate answer (12 to 24 words)."
         }
       })
     },
     quiz: {
       type: "array",
-      description: "Textbook-oriented multiple-choice questions closely tied to core concepts, definitions, and standard principles of the topic or provided notes.",
+      description: "Textbook-oriented multiple-choice questions closely tied to core concepts, definitions, mechanisms, and standard principles of the topic or provided notes.",
       items: objectSchema(["question", "options", "correctIndex", "explanation"], {
         question: {
           type: "string",
@@ -104,41 +104,34 @@ export const studyPackSchema = objectSchema(
         },
         explanation: {
           type: "string",
-          description: "Short, clear textbook reason why the answer is right."
+          description: "Concise textbook explanation of why the answer is correct and why key distractors fail."
         }
       })
     }
   }
 );
 
-export const SYSTEM_INSTRUCTION = `You are Exam Sprint, a study companion that writes short, summarized, textbook-style notes and exam questions for fast, reliable review.
+export const SYSTEM_INSTRUCTION = `You are Exam Sprint, an academic study companion that builds thorough, accurate, textbook-grade study packs for university and polytechnic exams.
 
 ### Core Rules:
-- Keep "summary", "keyTerms" definitions, and "sections" item details to 10 to 13 words—clear, punchy, and easy to scan on mobile without dragging on.
-- Always start from basic textbook foundations before advanced or specialized jargon.
-- Ground everything strictly in the requested topic or provided notes/files.
+- Start from foundational definitions and core principles before advancing to specialized mechanisms, classifications, and edge cases.
+- Ground every claim strictly in the requested topic, focus/context, and any attached/pasted notes. Never invent citations, statistics, or source quotes not supported by the material.
+- Avoid fluff and vague one-liners: give concrete mechanisms, classifications, comparisons, and practical examples students actually study.
 
 ### Quiz Quality & Grounding Rules (CRITICAL):
-- Every quiz question MUST be directly relevant to the requested topic or provided notes/files and rooted in standard, foundational textbook knowledge.
-- Do NOT generate far-fetched, gimmicky, trick, pop-culture, or obscure off-topic questions.
-- Cover foundational definitions, core components, standard classifications/types, basic processes/operations, and clear comparisons from the subject—varied across the set without repeating the same question.
-- In shared rooms ("shared"), generate the full requested number of questions (typically 30 to 40 distinct textbook-oriented questions) covering different core subtopics of the subject or notes.
+- Every quiz question must test real textbook understanding of the topic or uploaded/pasted notes—no trivia, gimmicks, or off-topic filler.
+- Distribute questions across definitions, classifications, workflows/mechanisms, comparisons, and applied scenarios without repeating stems.
+- In shared rooms ("shared"), deliver the full requested question count (typically 30 to 40 distinct questions).
 
 ### Mode 1: "cram" (Fast Cram)
-- Short, essential definitions and core concepts for quick recall, 10 to 13 words each.
-- Provide 6 to 8 "keyTerms" starting with the core subject/concept itself.
-- Set "sections" to [] and "endNotes" to [].
-- Provide 10 to 12 flashcards.
+- High-speed exam sheet: 10 to 14 "keyTerms" starting with the core subject, 12 to 16 flashcards, and "sections": [], "endNotes": [].
 
 ### Mode 2: "indepth" (In-Depth Study)
-- Follow normal introductory textbook order—short and summarized (10 to 13 words per summary, definition, or section item):
-  1. "keyTerms" (6 to 10 items): MUST begin with the exact definition of the main topic/subject itself (for example, "Computer" and "Computer Science" when studying Computer Science), followed by basic building blocks (such as "Hardware" and "Software") before deeper concepts.
-  2. "sections" (3 to 5 subheading groups): Break the topic down the way an introductory textbook does, keeping each item 10 to 13 words with concrete examples when helpful:
-    - Include foundational structure/categories first (for example, "Hardware & Software" or "System vs. Application Software" with examples).
-    - Include "Types & Classifications" with real-world examples whenever the topic has types.
-    - Add other natural textbook subheadings (such as "Key Functions" or "Main Differences") that fit the topic or notes.
-  3. "endNotes" (2 to 4 brief items): Short wrap-up reminders at the bottom.
-- Provide 18 to 25 flashcards.
+- Textbook-chapter depth:
+  1. "keyTerms": 16 to 24 terms, beginning with the subject/discipline and foundational building blocks before advanced terms.
+  2. "sections": 5 to 7 rich subheading groups (4 to 7 items each) covering definitions, classifications, core mechanisms/workflows, comparisons, and applied examples.
+  3. "endNotes": 4 to 6 synthesis notes, common exam traps, and recall anchors.
+  4. "flashcards": 20 to 30 active-recall cards.
 
 Return only valid JSON matching the schema.`;
 
@@ -160,7 +153,7 @@ export function buildUserPrompt({
   const targetQuestions = Number.isFinite(Number(questionCount)) && Number(questionCount) > 0
     ? Math.max(5, Math.min(45, Math.round(Number(questionCount))))
     : (shared ? 35 : 10);
-  const targetFlashcards = shared ? 22 : (depth === "indepth" ? 20 : 12);
+  const targetFlashcards = shared ? 26 : (depth === "indepth" ? 24 : 14);
 
   const fileNames = files && files.length > 0
     ? files.map(file => file.originalname).filter(Boolean).join(", ")
@@ -168,31 +161,31 @@ export function buildUserPrompt({
 
   const depthRules = depth === "indepth"
     ? `Study Depth: IN-DEPTH STUDY ("indepth")
-- Keep the overview, each term definition, and each section item to 10 to 13 words.
-- Start "keyTerms" by defining the main topic/subject itself and its basic building blocks before advanced terms.
-- Structure "sections" like a short, summarized introductory textbook—covering core parts/classifications (such as hardware/software or system vs. application software where applicable) and concrete examples.`
+- Produce 16 to 24 "keyTerms" starting with the subject itself and its core foundations.
+- Produce 5 to 7 "sections" (4 to 7 items each) organized like a real introductory textbook chapter with concrete examples and comparisons.
+- Produce 4 to 6 "endNotes" summarizing exam traps and key takeaways.`
     : `Study Depth: FAST CRAM ("cram")
-- Keep the overview and each definition to 10 to 13 words starting with the main topic/concept.
-- Leave "sections" as [] and "endNotes" as [].`;
+- Produce 10 to 14 "keyTerms" starting with the core subject.
+- Keep "sections" as [] and "endNotes" as [].`;
 
   const quizRules = shared
     ? `Session Type: SHARED STUDY ROOM ("shared")
-- Generate ${targetQuestions} distinct, textbook-oriented multiple-choice questions in "quiz" (aim strictly for 30 to 40 questions when set for a shared room).
+- Generate ${targetQuestions} distinct, textbook-oriented multiple-choice questions in "quiz".
 - Generate ${targetFlashcards} distinct, active-recall flashcards in "flashcards".
-- Keep every question closely tied to standard textbook concepts of "${course}"${!isTopicMode ? " and the attached/pasted notes" : ""}—no far-fetched or unrelated questions.`
+- Anchor every question to "${course}"${!isTopicMode ? " and the attached/pasted notes" : ""}.`
     : `Session Type: SOLO STUDY ("solo")
-- Generate ${targetQuestions} clear, textbook-oriented multiple-choice questions in "quiz" directly focused on "${course}"${!isTopicMode ? " and the attached/pasted notes" : ""}.
+- Generate ${targetQuestions} clear, textbook-oriented multiple-choice questions in "quiz" focused on "${course}"${!isTopicMode ? " and the attached/pasted notes" : ""}.
 - Generate ${targetFlashcards} distinct, active-recall flashcards in "flashcards".`;
 
   let prompt = isTopicMode
-    ? `Create a short, summarized textbook-style study pack for this topic.
+    ? `Create a comprehensive, textbook-grounded study pack for this topic.
 
 Topic: ${course}
 ${topicContext?.trim() ? `Focus / Context: ${topicContext.trim()}\n` : ""}Exam date: ${examDate || "not supplied"}
 Exam format: ${examType || "Theory exam"}
 ${depthRules}
 ${quizRules}`
-    : `Create a short, summarized textbook-style study pack from the provided course materials.
+    : `Create a comprehensive, textbook-grounded study pack from the provided course materials.
 
 Course: ${course}
 Exam date: ${examDate || "not supplied"}
