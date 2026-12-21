@@ -37,7 +37,7 @@ const STORAGE_KEY = 'exam-sprint-study-pack';
 const NAME_STORAGE_KEY = 'exam-sprint-participant-name';
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
 const MAX_FILES = 30;
-const REQUEST_TIMEOUT_MS = 25000;
+const REQUEST_TIMEOUT_MS = 90000;
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
   'image/png',
