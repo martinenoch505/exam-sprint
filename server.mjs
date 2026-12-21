@@ -28,6 +28,8 @@ const allowedMimeTypes = new Set([
   "image/png",
   "image/webp",
   "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   "text/plain",
   "text/markdown",
   "text/csv",
@@ -39,6 +41,8 @@ const allowedExtensions = new Set([
   ".png",
   ".webp",
   ".pdf",
+  ".doc",
+  ".docx",
   ".txt",
   ".md",
   ".csv",
@@ -131,13 +135,20 @@ function isAllowedUploadFile(file) {
   if (!file) return false;
   const ext = getFileExtension(file.originalname);
   const mime = (file.mimetype || "").toLowerCase();
-  return allowedMimeTypes.has(mime) || allowedExtensions.has(ext) || mime.includes("pdf");
+  return allowedExtensions.has(ext) || allowedMimeTypes.has(mime) || mime.includes("pdf");
 }
+
+function apiError(status, message) { const error = new Error(message); error.status = status; return error; }
 
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { files: maxFiles, fileSize: maxFileBytes },
-  fileFilter: (_req, file, callback) => callback(null, isAllowedUploadFile(file))
+  fileFilter: (_req, file, callback) => {
+    if (isAllowedUploadFile(file)) {
+      return callback(null, true);
+    }
+    return callback(apiError(415, `Unsupported file "${file.originalname}". Allowed: PDF, DOC, DOCX, JPG, PNG, WEBP, TXT, MD, CSV, RTF.`));
+  }
 });
 
 const rateBuckets = new Map();
@@ -184,7 +195,6 @@ function rateLimitStudyPack(req, res, next) {
   return next();
 }
 
-function apiError(status, message) { const error = new Error(message); error.status = status; return error; }
 function hasOnly(value, keys) { return value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key)); }
 function nonEmptyString(value) { return typeof value === "string" && value.trim().length > 0; }
 function configuredGeminiKey() {
@@ -257,7 +267,14 @@ function isQuotaOrTransientError(error) {
   return status === 429 || status === 503 || /(^|\D)(429|503)(\D|$)|resource[_ ]exhausted|quota|rate limit|high demand|unavailable/i.test(String(error?.message || ""));
 }
 
-async function generateWithModel(ai, model, contents) {
+function computeMaxOutputTokens({ studyDepth, sessionMode, questionCount }) {
+  const depthBonus = studyDepth === "indepth" ? 4096 : 1536;
+  const sharedBonus = sessionMode === "shared" ? 3072 : 0;
+  const quizTokens = Math.max(10, Number(questionCount) || 10) * 140;
+  return Math.max(4096, Math.min(16384, depthBonus + sharedBonus + quizTokens));
+}
+
+async function generateWithModel(ai, model, contents, maxOutputTokens) {
   return ai.models.generateContent({
     model,
     contents,
@@ -265,7 +282,8 @@ async function generateWithModel(ai, model, contents) {
       systemInstruction: SYSTEM_INSTRUCTION,
       responseMimeType: "application/json",
       responseSchema: studyPackSchema,
-      temperature: 0.2
+      maxOutputTokens,
+      temperature: 0.25
     }
   });
 }
@@ -275,13 +293,14 @@ async function generateStudyPack(fields, files) {
   if (!apiKey) throw apiError(400, "Missing GEMINI_API_KEY in .env");
 
   const mode = fields?.mode === "notes" ? "notes" : "topic";
+  const studyDepth = fields?.studyDepth === "indepth" ? "indepth" : "cram";
   const sessionMode = fields?.sessionMode === "shared" ? "shared" : "solo";
   const rawCount = Number(fields?.questionCount);
   const questionCount = Number.isFinite(rawCount) && rawCount > 0
     ? Math.max(5, Math.min(45, Math.round(rawCount)))
     : (sessionMode === "shared" ? 35 : 10);
 
-  const parts = [{ text: buildUserPrompt({ ...fields, files, mode, sessionMode, questionCount }) }];
+  const parts = [{ text: buildUserPrompt({ ...fields, files, mode, studyDepth, sessionMode, questionCount }) }];
   if (mode === "notes") {
     for (const file of files) {
       const ext = getFileExtension(file.originalname);
@@ -300,16 +319,18 @@ async function generateStudyPack(fields, files) {
   const ai = new GoogleGenAI({ apiKey });
   const primaryModel = process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash";
   const fallbackModel = process.env.GEMINI_FALLBACK_MODEL?.trim() || "gemini-3.5-flash-lite";
+  const maxOutputTokens = computeMaxOutputTokens({ studyDepth, sessionMode, questionCount });
+
   let response;
   try {
-    response = await generateWithModel(ai, primaryModel, [{ role: "user", parts }]);
+    response = await generateWithModel(ai, primaryModel, [{ role: "user", parts }], maxOutputTokens);
   } catch (error) {
     if (isNetworkOrConnectError(error)) {
       throw apiError(503, "Unable to reach the Exam Sprint server or your connection timed out. Check your network and try again.");
     }
     if (!isQuotaOrTransientError(error) || fallbackModel === primaryModel) throw error;
     try {
-      response = await generateWithModel(ai, fallbackModel, [{ role: "user", parts }]);
+      response = await generateWithModel(ai, fallbackModel, [{ role: "user", parts }], maxOutputTokens);
     } catch (fallbackError) {
       if (isNetworkOrConnectError(fallbackError)) {
         throw apiError(503, "Unable to reach the Exam Sprint server or your connection timed out. Check your network and try again.");
